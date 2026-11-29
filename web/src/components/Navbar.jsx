@@ -10,7 +10,8 @@ import {
   Ship,
   Users,
   Bot,
-  LogOut
+  LogOut,
+  Fish
 } from 'lucide-react';
 import { getAllowedTabs } from '../config/permissions';
 
@@ -20,6 +21,7 @@ const NAV_GROUPS = [
     items: [
       { id: 'admin', label: 'Web Admin', icon: ShieldCheck },
       { id: 'ai-assistant', label: 'Trợ Lý AI', icon: Bot },
+      { id: 'species', label: 'Loài Hải Sản', icon: Fish },
       { id: 'orders', label: 'Đơn Hàng', icon: Package },
       { id: 'fleet', label: 'Đội Tàu', icon: Ship },
       { id: 'users', label: 'Người Dùng', icon: Users },

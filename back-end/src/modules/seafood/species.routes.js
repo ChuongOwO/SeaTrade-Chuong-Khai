@@ -3,9 +3,12 @@ const router = express.Router();
 const speciesController = require('./species.controller');
 const { createSpeciesSchema, updateSpeciesSchema, validate } = require('./species.validation');
 const authMiddleware = require('../../middleware/auth.middleware');
+const requireRole = require('../../middleware/role.middleware');
 
-// Áp dụng middleware auth cho TOÀN BỘ các route
+// Mọi tài khoản đăng nhập được xem danh mục (mobile cần khi đăng bán);
+// chỉ ADMIN được thêm / sửa / xoá loài.
 router.use(authMiddleware);
+const adminOnly = requireRole('ADMIN');
 
 /**
  * @swagger
@@ -57,7 +60,7 @@ router.use(authMiddleware);
  *       409:
  *         description: Tên tiếng Việt đã tồn tại
  */
-router.post('/', validate(createSpeciesSchema), speciesController.createSpecies);
+router.post('/', adminOnly, validate(createSpeciesSchema), speciesController.createSpecies);
 
 /**
  * @swagger
@@ -153,7 +156,7 @@ router.get('/:id', speciesController.getSpeciesById);
  *       409:
  *         description: Tên tiếng Việt đã tồn tại
  */
-router.put('/:id', validate(updateSpeciesSchema), speciesController.updateSpecies);
+router.put('/:id', adminOnly, validate(updateSpeciesSchema), speciesController.updateSpecies);
 
 /**
  * @swagger
@@ -179,6 +182,6 @@ router.put('/:id', validate(updateSpeciesSchema), speciesController.updateSpecie
  *       409:
  *         description: Không thể xóa vì đang được tham chiếu (ON DELETE RESTRICT)
  */
-router.delete('/:id', speciesController.deleteSpecies);
+router.delete('/:id', adminOnly, speciesController.deleteSpecies);
 
 module.exports = router;

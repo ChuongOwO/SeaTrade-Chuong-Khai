@@ -4,6 +4,7 @@ import LoginScreen from './components/LoginScreen';
 import AdminDashboard from './components/AdminDashboard';
 import OrderManagement from './components/OrderManagement';
 import FleetManagement from './components/FleetManagement';
+import SpeciesManagement from './components/SpeciesManagement';
 import MaritimeMap from './components/MaritimeMap';
 import AnalyticsView from './components/AnalyticsView';
 import UserManagement from './components/UserManagement';
@@ -121,6 +122,10 @@ export default function App() {
 
         {canViewActiveTab && activeTab === 'admin' && (
           <AdminDashboard />
+        )}
+
+        {canViewActiveTab && activeTab === 'species' && (
+          <SpeciesManagement />
         )}
 
         {canViewActiveTab && activeTab === 'orders' && (
