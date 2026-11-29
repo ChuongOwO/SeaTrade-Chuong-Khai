@@ -1,0 +1,151 @@
+name: Deploy
+
+# Tự động: mỗi lần push vào main (kể cả merge PR) -> chạy CI -> deploy những
+# thành phần có file thay đổi (back-end/, ai-service/, web/).
+# Thủ công: tab Actions > Deploy > Run workflow, chọn thành phần cần deploy.
+#
+# Cần 4 secret trong Settings > Secrets and variables > Actions:
+#   RAILWAY_TOKEN       Project Token Railway (Project > Settings > Tokens, môi trường production)
+#   VERCEL_TOKEN        Token tài khoản Vercel (Account Settings > Tokens)
+#   VERCEL_ORG_ID       orgId trong web/.vercel/project.json
+#   VERCEL_PROJECT_ID   projectId trong web/.vercel/project.json
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Thành phần cần deploy
+        type: choice
+        options:
+          - all
+          - back-end
+          - ai-service
+          - web
+        default: all
+
+permissions:
+  contents: read
+
+# Chỉ 1 lần deploy tại một thời điểm; lần sau xếp hàng chờ chứ không hủy lần đang chạy.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  BACKEND_HEALTH_URL: https://back-end-production-4e525549.up.railway.app/api/health
+  AI_HEALTH_URL: https://ai-service-production-d048af58.up.railway.app/
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  # Quyết định thành phần nào cần deploy
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      back_end: ${{ steps.plan.outputs.back_end }}
+      ai_service: ${{ steps.plan.outputs.ai_service }}
+      web: ${{ steps.plan.outputs.web }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          TARGET: ${{ inputs.target }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            changed=""
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          else
+            # Không có commit trước (nhánh mới / force push): deploy tất cả
+            TARGET=all
+          fi
+          echo "File thay đổi:"; echo "${changed:-(không xét)}"
+
+          for dir in back-end ai-service web; do
+            if [ "$TARGET" = "all" ] || [ "$TARGET" = "$dir" ] || grep -q "^$dir/" <<< "$changed"; then
+              deploy=true
+            else
+              deploy=false
+            fi
+            echo "$dir: $deploy"
+            echo "${dir//-/_}=$deploy" >> "$GITHUB_OUTPUT"
+          done
+
+  back-end:
+    needs: [ci, plan]
+    if: needs.plan.outputs.back_end == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Cài Railway CLI
+        run: npm install -g @railway/cli
+      - name: Deploy back-end lên Railway
+        working-directory: back-end
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --service back-end --ci
+      - name: Kiểm tra nhanh (smoke test)
+        run: |
+          for i in $(seq 1 18); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$BACKEND_HEALTH_URL" || true)
+            echo "lần $i: HTTP $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 10
+          done
+          echo "Back-end không trả 200 sau 3 phút" >&2
+          exit 1
+
+  ai-service:
+    needs: [ci, plan]
+    if: needs.plan.outputs.ai_service == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Cài Railway CLI
+        run: npm install -g @railway/cli
+      - name: Deploy ai-service lên Railway
+        working-directory: ai-service
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: railway up --service ai-service --ci
+      - name: Kiểm tra nhanh (smoke test)
+        run: |
+          for i in $(seq 1 18); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$AI_HEALTH_URL" || true)
+            echo "lần $i: HTTP $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 10
+          done
+          echo "ai-service không trả 200 sau 3 phút" >&2
+          exit 1
+
+  web:
+    needs: [ci, plan]
+    if: needs.plan.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # Vercel tự build trên server của họ và lấy biến VITE_* đã đặt trong dự án Vercel.
+      - name: Deploy web lên Vercel (production)
+        working-directory: web
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN"
