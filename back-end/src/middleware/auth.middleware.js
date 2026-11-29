@@ -20,9 +20,9 @@ const authMiddleware = (req, res, next) => {
     req.user = decoded;
     next();
   } catch (error) {
-    return res.status(403).json({
-      status: 403,
-      message: 'Token không hợp lệ hoặc đã hết hạn (Forbidden)'
+    return res.status(401).json({
+      status: 401,
+      message: 'Token không hợp lệ hoặc đã hết hạn (Unauthorized)'
     });
   }
 };
