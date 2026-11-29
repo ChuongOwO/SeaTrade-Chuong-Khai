@@ -1,10 +1,13 @@
 name: CI
 
+# Push vào main không kích hoạt CI ở đây: deploy.yml gọi workflow này
+# (workflow_call) rồi mới deploy, tránh chạy CI 2 lần cho cùng commit.
 on:
   push:
-    branches: [main, duy-khai, chuong]
+    branches: [duy-khai, chuong]
   pull_request:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
