@@ -38,49 +38,106 @@ const updateUser = async (userId, { role, status }) => {
 };
 
 // table/column là hằng số nội bộ (không lấy từ request) nên ghép chuỗi an toàn
-const countBy = async (table, column) => {
-  const result = await pool.query(
-    `SELECT ${column} AS key, COUNT(*)::int AS count FROM ${table} GROUP BY ${column}`
-  );
+const countBy = async (table, column, whereClause = '', params = []) => {
+  const query = `SELECT ${column} AS key, COUNT(*)::int AS count FROM ${table} ${whereClause ? 'WHERE ' + whereClause : ''} GROUP BY ${column}`;
+  const result = await pool.query(query, params);
   return Object.fromEntries(result.rows.map(row => [row.key, row.count]));
+};
+
+const PERIOD_CONDITIONS = {
+  today: (field) => `${field} >= CURRENT_DATE`,
+  '7days': (field) => `${field} >= NOW() - INTERVAL '7 days'`,
+  '30days': (field) => `${field} >= NOW() - INTERVAL '30 days'`
+};
+
+/**
+ * Điều kiện lọc thời gian cho cột `field` (hằng số nội bộ, không lấy từ request).
+ * Khoảng ngày (startDate/endDate dạng YYYY-MM-DD, đã validate ở route) được ưu tiên
+ * hơn period; endDate tính trọn ngày nên dùng `< endDate + 1 ngày`.
+ */
+const buildDateFilter = (field, { period = 'all', startDate, endDate } = {}) => {
+  const conditions = [];
+  const params = [];
+
+  if (startDate) {
+    params.push(startDate);
+    conditions.push(`${field} >= $${params.length}::date`);
+  }
+  if (endDate) {
+    params.push(endDate);
+    conditions.push(`${field} < $${params.length}::date + INTERVAL '1 day'`);
+  }
+  if (!startDate && !endDate && PERIOD_CONDITIONS[period]) {
+    conditions.push(PERIOD_CONDITIONS[period](field));
+  }
+
+  const whereSql = conditions.join(' AND ');
+  return { whereSql, andSql: whereSql && ` AND ${whereSql}`, params };
 };
 
 /**
  * Số liệu tổng quan cho trang Thống Kê của web admin.
  * Giá trị giao dịch bỏ qua đơn CANCELLED / REJECTED.
+ * Lọc theo period ('all' | 'today' | '7days' | '30days') hoặc startDate / endDate.
+ * Số liệu người dùng và tàu luôn là toàn bộ, không lọc theo thời gian.
  */
-const getStats = async () => {
-  const [usersByRole, usersByStatus, vesselsByStatus, batchesByStatus, ordersByStatus, revenue, speciesVolume, monthlyOrders] =
-    await Promise.all([
-      countBy('users', 'role'),
-      countBy('users', 'status'),
-      countBy('vessels', 'status'),
-      countBy('seafood_batches', 'status'),
-      countBy('orders', 'status'),
-      pool.query(`
-        SELECT COALESCE(SUM(total_amount), 0)::float AS total_value, COUNT(*)::int AS order_count
-        FROM orders WHERE status NOT IN ('CANCELLED', 'REJECTED')
-      `),
-      pool.query(`
-        SELECT s.name_vi AS species, SUM(b.quantity_kg)::float AS total_kg, COUNT(*)::int AS batch_count
-        FROM seafood_batches b
-        JOIN seafood_species s ON s.id = b.species_id
-        GROUP BY s.name_vi
-        ORDER BY total_kg DESC
-      `),
-      pool.query(`
-        SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS month,
-               COUNT(*)::int AS order_count,
-               COALESCE(SUM(total_amount), 0)::float AS total_value
-        FROM orders
-        WHERE status NOT IN ('CANCELLED', 'REJECTED')
-          AND created_at >= date_trunc('month', NOW()) - INTERVAL '5 months'
-        GROUP BY 1
-        ORDER BY 1
-      `)
-    ]);
+const getStats = async (filters = {}) => {
+  const period = filters.period || 'all';
+  const dateFilter = buildDateFilter('created_at', filters);
+  const { andSql, params } = dateFilter;
+
+  const revenueQuery = `
+    SELECT COALESCE(SUM(total_amount), 0)::float AS total_value, COUNT(*)::int AS order_count
+    FROM orders
+    WHERE status NOT IN ('CANCELLED', 'REJECTED') ${andSql}
+  `;
+
+  const batchDateFilter = buildDateFilter('b.created_at', filters);
+  const speciesVolumeQuery = `
+    SELECT s.name_vi AS species, SUM(b.quantity_kg)::float AS total_kg, COUNT(*)::int AS batch_count
+    FROM seafood_batches b
+    JOIN seafood_species s ON s.id = b.species_id
+    ${batchDateFilter.whereSql && `WHERE ${batchDateFilter.whereSql}`}
+    GROUP BY s.name_vi
+    ORDER BY total_kg DESC
+  `;
+
+  // Kỳ ngắn (hôm nay / 7 ngày) gom theo ngày, còn lại gom theo tháng
+  const isDailyTrend = period === 'today' || period === '7days';
+  const bucket = isDailyTrend ? 'day' : 'month';
+  const bucketLabel = isDailyTrend ? 'DD/MM' : 'YYYY-MM';
+  const trendQuery = `
+    SELECT to_char(date_trunc('${bucket}', created_at), '${bucketLabel}') AS month,
+           COUNT(*)::int AS order_count,
+           COALESCE(SUM(total_amount), 0)::float AS total_value
+    FROM orders
+    WHERE status NOT IN ('CANCELLED', 'REJECTED') ${andSql}
+    GROUP BY 1, date_trunc('${bucket}', created_at)
+    ORDER BY date_trunc('${bucket}', created_at) ASC
+  `;
+
+  const [
+    usersByRole,
+    usersByStatus,
+    vesselsByStatus,
+    batchesByStatus,
+    ordersByStatus,
+    revenue,
+    speciesVolume,
+    monthlyOrders
+  ] = await Promise.all([
+    countBy('users', 'role'),
+    countBy('users', 'status'),
+    countBy('vessels', 'status'),
+    countBy('seafood_batches', 'status', dateFilter.whereSql, params),
+    countBy('orders', 'status', dateFilter.whereSql, params),
+    pool.query(revenueQuery, params),
+    pool.query(speciesVolumeQuery, batchDateFilter.params),
+    pool.query(trendQuery, params)
+  ]);
 
   return {
+    period,
     users: { by_role: usersByRole, by_status: usersByStatus },
     vessels: { by_status: vesselsByStatus },
     batches: { by_status: batchesByStatus },

@@ -125,7 +125,8 @@ const deleteSpecies = async (req, res, next) => {
       metadata: null
     });
   } catch (error) {
-    if (error.code === '23503') {
+    // 23001 = restrict_violation, 23503 = foreign_key_violation
+    if (['23001', '23503'].includes(error.code)) {
       return res.status(409).json({
         status: 409,
         message: 'Không thể xóa loài hải sản này vì đang có Lô hàng (Batch) sử dụng'

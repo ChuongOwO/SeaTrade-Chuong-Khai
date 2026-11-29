@@ -73,8 +73,8 @@ export default function CreateBatchScreen({ navigation, route }) {
           });
         }
 
-        // 2. Fetch Species List
-        const speciesRes = await fetch(`${API_URL}/api/seafood/species`, {
+        // 2. Fetch Species List (chỉ loài đang dùng; admin tạm ngưng ở web thì ẩn)
+        const speciesRes = await fetch(`${API_URL}/api/seafood/species?status=true`, {
           headers: { Authorization: `Bearer ${token}` }
         });
         const speciesData = await speciesRes.json();

@@ -120,7 +120,7 @@ export default function UserManagement({ currentUser }) {
             <Users className="w-5 h-5 text-sky-600" /> Danh Sách Tài Khoản ({users.length})
           </h3>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="filter-bar flex flex-wrap items-center gap-2.5 sm:w-auto">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input

@@ -3,7 +3,7 @@ const router = express.Router();
 const adminController = require('./admin.controller');
 const agentController = require('./agent/agent.controller');
 const {
-  listUsersQuerySchema, updateUserSchema, agentChatSchema, agentConfirmSchema, validate
+  listUsersQuerySchema, updateUserSchema, statsQuerySchema, agentChatSchema, agentConfirmSchema, validate
 } = require('./admin.validation');
 const authMiddleware = require('../../middleware/auth.middleware');
 const requireRole = require('../../middleware/role.middleware');
@@ -74,7 +74,7 @@ router.patch('/users/:id', validate(updateUserSchema), adminController.updateUse
  *       200:
  *         description: Thống kê người dùng, tàu, mẻ cá, đơn hàng
  */
-router.get('/stats', adminController.getStats);
+router.get('/stats', validate(statsQuerySchema, 'query'), adminController.getStats);
 
 /**
  * @swagger

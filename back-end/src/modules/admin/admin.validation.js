@@ -17,6 +17,19 @@ const updateUserSchema = Joi.object({
   'object.missing': 'Cần truyền ít nhất role hoặc status'
 });
 
+// Bộ lọc trang Thống Kê: period cố định hoặc khoảng ngày YYYY-MM-DD (tính cả 2 đầu)
+const statsQuerySchema = Joi.object({
+  period: Joi.string().valid('all', 'today', '7days', '30days'),
+  startDate: Joi.date().iso(),
+  endDate: Joi.date().iso().when('startDate', {
+    is: Joi.exist(),
+    then: Joi.date().min(Joi.ref('startDate'))
+  })
+}).messages({
+  'date.format': '{#label} phải có dạng YYYY-MM-DD',
+  'date.min': 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu'
+});
+
 const agentChatSchema = Joi.object({
   conversationId: Joi.string().uuid().allow(null),
   message: Joi.string().trim().min(1).max(4000).required().messages({
@@ -43,4 +56,6 @@ const validate = (schema, source = 'body') => (req, res, next) => {
   next();
 };
 
-module.exports = { listUsersQuerySchema, updateUserSchema, agentChatSchema, agentConfirmSchema, validate };
+module.exports = {
+  listUsersQuerySchema, updateUserSchema, statsQuerySchema, agentChatSchema, agentConfirmSchema, validate
+};
