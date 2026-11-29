@@ -250,7 +250,7 @@ export default function FleetManagement() {
             <Anchor className="w-5 h-5 text-sky-600" /> Danh Sách Tàu Thuyền ({vessels.length})
           </h3>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="filter-bar flex flex-wrap items-center gap-2.5 sm:w-auto">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -289,12 +289,12 @@ export default function FleetManagement() {
       </div>
 
       {formOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-6">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
           <form
             onSubmit={handleSubmit}
-            className="bg-white max-w-2xl w-full p-8 space-y-5 relative border border-slate-200 rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="bg-white max-w-2xl w-full p-5 sm:p-8 space-y-5 relative border border-slate-200 rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto"
           >
-            <button type="button" onClick={() => setFormOpen(false)} className="btn btn-ghost btn-icon absolute right-5 top-5 text-lg" aria-label="Đóng">
+            <button type="button" onClick={() => setFormOpen(false)} className="btn btn-ghost btn-icon absolute right-3 top-3 sm:right-5 sm:top-5 text-lg" aria-label="Đóng">
               ✕
             </button>
 
@@ -371,7 +371,7 @@ export default function FleetManagement() {
       )}
 
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-6">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
           <div className="bg-white max-w-sm w-full p-6 space-y-4 border border-slate-200 rounded-2xl shadow-2xl text-center">
             <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
               <Trash2 className="w-6 h-6" />

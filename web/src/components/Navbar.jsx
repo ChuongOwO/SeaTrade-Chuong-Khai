@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
+  Menu,
+  X,
   ShieldCheck,
   Navigation,
   BarChart3,
@@ -49,7 +51,11 @@ const NAV_GROUPS = [
 // dùng tab đó theo config/permissions.js — 1 nhóm không còn mục nào (VD:
 // "Quản Trị Hệ Thống" với Thuyền Trưởng/Thương Lái) sẽ bị ẩn cả nhóm luôn,
 // tránh hiện tiêu đề nhóm trống trơn.
+//
+// Màn hình < 1024px: sidebar ẩn thành ngăn kéo, mở bằng nút menu trên thanh
+// .mobile-topbar (CSS trong index.css quyết định khi nào thanh này hiện).
 export default function Navbar({ activeTab, setActiveTab, offlineMode, setOfflineMode, currentUser, onLogout }) {
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const allowedTabs = getAllowedTabs(currentUser?.role);
   const visibleGroups = NAV_GROUPS
     .map((group) => ({
@@ -57,17 +63,57 @@ export default function Navbar({ activeTab, setActiveTab, offlineMode, setOfflin
       items: group.items.filter((item) => allowedTabs.includes(item.id))
     }))
     .filter((group) => group.items.length > 0);
+  const activeLabel = NAV_GROUPS.flatMap((group) => group.items).find((item) => item.id === activeTab)?.label;
+
+  useEffect(() => {
+    if (!isMenuOpen) return undefined;
+    const closeOnEscape = (e) => { if (e.key === 'Escape') setIsMenuOpen(false); };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [isMenuOpen]);
+
+  const selectTab = (tabId) => {
+    setActiveTab(tabId);
+    setIsMenuOpen(false);
+    window.scrollTo({ top: 0 });
+  };
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-brand">
-        <div className="flex items-center gap-2.5">
+    <>
+    <header className="mobile-topbar">
+      <button
+        type="button"
+        onClick={() => setIsMenuOpen(true)}
+        className="btn btn-ghost btn-icon"
+        aria-label="Mở menu"
+        aria-expanded={isMenuOpen}
+        aria-controls="app-sidebar"
+      >
+        <Menu className="w-5 h-5" />
+      </button>
+      <img src="/logo.png" alt="" className="w-7 h-7 rounded-lg shrink-0" />
+      <p className="font-display text-sm font-extrabold text-slate-900 truncate">{activeLabel || 'SeaTrade AI'}</p>
+    </header>
+
+    {isMenuOpen && <div className="sidebar-backdrop" onClick={() => setIsMenuOpen(false)} aria-hidden="true" />}
+
+    <aside id="app-sidebar" className={`sidebar ${isMenuOpen ? 'is-open' : ''}`}>
+      <div className="sidebar-brand flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
           <img src="/logo.png" alt="" className="w-9 h-9 rounded-xl shrink-0" />
           <div className="min-w-0">
             <h1 className="font-display text-sm font-extrabold tracking-tight text-slate-900 truncate">SeaTrade AI</h1>
             <p className="text-[11px] text-slate-400 truncate">Giao thương hải sản & AI</p>
           </div>
         </div>
+        <button
+          type="button"
+          onClick={() => setIsMenuOpen(false)}
+          className="sidebar-close btn btn-ghost btn-icon"
+          aria-label="Đóng menu"
+        >
+          <X className="w-5 h-5" />
+        </button>
       </div>
 
       <nav className="sidebar-nav">
@@ -80,7 +126,7 @@ export default function Navbar({ activeTab, setActiveTab, offlineMode, setOfflin
               return (
                 <button
                   key={item.id}
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => selectTab(item.id)}
                   title={item.label}
                   aria-label={item.label}
                   aria-current={isActive ? 'page' : undefined}
@@ -131,5 +177,6 @@ export default function Navbar({ activeTab, setActiveTab, offlineMode, setOfflin
         )}
       </div>
     </aside>
+    </>
   );
 }

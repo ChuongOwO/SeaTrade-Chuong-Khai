@@ -502,6 +502,7 @@ body {
    nên luôn thắng utility của Tailwind v4. */
 .page-header-row {
   gap: 1rem;
+  align-items: flex-start;
 }
 
 @media (min-width: 768px) {
@@ -814,32 +815,73 @@ body {
   transition: width 0.5s ease;
 }
 
-/* Responsive Layout */
+/* Responsive Layout
+   < 1024px: sidebar thành ngăn kéo trượt từ trái, mở bằng nút menu trên
+   .mobile-topbar (Navbar.jsx). Giữ nguyên nhãn chữ như desktop. */
+.mobile-topbar,
+.sidebar-close,
+.sidebar-backdrop {
+  display: none;
+}
+
 @media (max-width: 1024px) {
   .app-layout {
     flex-direction: column;
   }
 
-  .sidebar {
-    width: 100%;
-    height: auto;
-    position: static;
-    border-right: none;
+  .mobile-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 56px;
+    padding: 0.5rem 1rem 0.5rem 0.5rem;
+    background: rgba(253, 250, 245, 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border-bottom: 1px solid var(--border-color);
   }
 
-  .sidebar-nav {
-    flex-direction: row;
-    overflow-x: auto;
-    gap: 4px;
+  .mobile-topbar .btn-icon,
+  .sidebar-close {
+    min-height: 44px;
+    width: 44px;
   }
 
-  .sidebar-nav-item span.sidebar-label-full {
-    display: none;
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    width: min(18rem, 86vw);
+    height: 100dvh;
+    box-shadow: var(--shadow-card-hover);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 0.22s ease, visibility 0.22s;
   }
 
-  .sidebar-nav-group-label {
-    display: none;
+  .sidebar.is-open {
+    transform: translateX(0);
+    visibility: visible;
+  }
+
+  .sidebar-close {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(15, 23, 42, 0.45);
+  }
+
+  .sidebar-nav-item {
+    min-height: 44px;
   }
 }
 
@@ -848,9 +890,74 @@ body {
     padding: 1rem;
   }
 
+  .stat-card {
+    padding: 1rem 1.1rem;
+  }
+}
+
+/* Lưới 4 thẻ số liệu thành 2 cột trên điện thoại: bỏ icon trang trí, thu nhỏ số */
+@media (max-width: 640px) {
+  .stat-grid {
+    gap: 0.75rem;
+  }
+
+  .stat-grid .stat-icon {
+    display: none;
+  }
+
+  .stat-grid .stat-card {
+    padding: 0.9rem;
+  }
+
+  .stat-grid .stat-value {
+    font-size: 1.375rem;
+  }
+
+  .stat-grid .stat-card p {
+    font-size: 0.75rem;
+    margin-top: 0.5rem;
+  }
+}
+
+@media (max-width: 768px) {
+
   .site-container {
-    padding-left: 1.1rem;
-    padding-right: 1.1rem;
+    padding-left: 1rem;
+    padding-right: 1rem;
+  }
+
+  .site-footer {
+    padding: 1rem;
+  }
+
+  /* Bảng nhiều cột: không ngắt dòng trong ô, bảng tự rộng theo nội dung và
+     cuộn ngang trong khung overflow-x-auto bao ngoài (thay vì ép "Trần / Văn / Ba") */
+  .data-table th,
+  .data-table td {
+    white-space: nowrap;
+  }
+
+  /* Hàng tìm kiếm + bộ lọc: ô tìm kiếm chiếm trọn hàng đầu, các bộ lọc chia
+     đều hàng sau (thay cho w-56/w-60 cố định chỉ hợp với desktop) */
+  .filter-bar {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .filter-bar > * {
+    flex: 1 1 auto;
+  }
+
+  .filter-bar > :first-child {
+    flex-basis: 100%;
+  }
+
+  .filter-bar > .btn {
+    flex: 0 0 auto;
+  }
+
+  .filter-bar .input-field {
+    width: 100%;
   }
 
   .mobile-frame {

@@ -136,14 +136,15 @@ export default function AnalyticsView() {
         </div>
 
         {/* Thanh công cụ lọc thời gian */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-medium">
+        <div className="flex items-start gap-2 w-full md:w-auto">
+          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-medium min-w-0 flex-1 flex-wrap">
             {PERIOD_OPTIONS.map((opt) => (
               <button
                 key={opt.value}
                 type="button"
                 onClick={() => setPeriod(opt.value)}
-                className={`px-3 py-1.5 rounded-lg transition-all ${
+                aria-pressed={period === opt.value}
+                className={`px-3 py-1.5 rounded-lg transition-all whitespace-nowrap shrink-0 ${
                   period === opt.value
                     ? 'bg-white text-slate-900 shadow-sm font-semibold'
                     : 'text-slate-600 hover:text-slate-900'
@@ -160,6 +161,7 @@ export default function AnalyticsView() {
             className="btn btn-outline btn-sm shrink-0"
             disabled={isLoading}
             title="Làm mới số liệu"
+            aria-label="Làm mới số liệu"
           >
             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>

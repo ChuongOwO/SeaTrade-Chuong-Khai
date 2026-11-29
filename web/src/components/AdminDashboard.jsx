@@ -215,13 +215,13 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-v">
+      <div className="stat-grid grid grid-cols-2 lg:grid-cols-4 gap-v">
         <div className="stat-card">
           <div className="flex items-center justify-between">
             <span className="stat-label">Sản Lượng Đang Rao Bán</span>
-            <div className="p-2.5 bg-sky-100 rounded-xl text-sky-600"><Layers className="w-5 h-5" /></div>
+            <div className="stat-icon p-2.5 bg-sky-100 rounded-xl text-sky-600"><Layers className="w-5 h-5" /></div>
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="stat-value">{formatVnd(totalVolumeKg)}</span>
             <span className="text-sm font-semibold text-sky-600">kg</span>
           </div>
@@ -231,9 +231,9 @@ export default function AdminDashboard() {
         <div className="stat-card">
           <div className="flex items-center justify-between">
             <span className="stat-label">Tổng Giá Trị Đang Rao</span>
-            <div className="p-2.5 bg-emerald-100 rounded-xl text-emerald-600"><DollarSign className="w-5 h-5" /></div>
+            <div className="stat-icon p-2.5 bg-emerald-100 rounded-xl text-emerald-600"><DollarSign className="w-5 h-5" /></div>
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="stat-value text-emerald-600">{(totalValueVnd / 1_000_000).toFixed(1)}</span>
             <span className="text-sm font-semibold text-emerald-700">Triệu VNĐ</span>
           </div>
@@ -243,9 +243,9 @@ export default function AdminDashboard() {
         <div className="stat-card">
           <div className="flex items-center justify-between">
             <span className="stat-label">Tàu Đang Hoạt Động</span>
-            <div className="p-2.5 bg-sky-100 rounded-xl text-sky-600"><Anchor className="w-5 h-5" /></div>
+            <div className="stat-icon p-2.5 bg-sky-100 rounded-xl text-sky-600"><Anchor className="w-5 h-5" /></div>
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="stat-value">{activeVessels.length}</span>
             <span className="text-sm text-slate-500">/ {vessels.length} tàu</span>
           </div>
@@ -258,9 +258,9 @@ export default function AdminDashboard() {
         <div className="stat-card">
           <div className="flex items-center justify-between">
             <span className="stat-label">Đơn Hàng</span>
-            <div className="p-2.5 bg-amber-100 rounded-xl text-amber-600"><Package className="w-5 h-5" /></div>
+            <div className="stat-icon p-2.5 bg-amber-100 rounded-xl text-amber-600"><Package className="w-5 h-5" /></div>
           </div>
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="stat-value">{orders.length}</span>
             <span className="text-sm text-slate-500">đơn</span>
           </div>
@@ -304,7 +304,7 @@ export default function AdminDashboard() {
               <p className="section-subtitle">Các mẻ cá đang AVAILABLE trên chợ</p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+            <div className="filter-bar flex flex-wrap items-center gap-3 sm:w-auto">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -363,9 +363,9 @@ export default function AdminDashboard() {
       </div>
 
       {selectedBatch && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-6">
-          <div className="bg-white max-w-lg w-full p-8 space-y-5 relative border border-slate-200 rounded-2xl shadow-2xl">
-            <button onClick={() => setSelectedBatch(null)} className="btn btn-ghost btn-icon absolute right-5 top-5 text-lg" aria-label="Đóng">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white max-w-lg w-full p-5 sm:p-8 space-y-5 relative border border-slate-200 rounded-2xl shadow-2xl">
+            <button onClick={() => setSelectedBatch(null)} className="btn btn-ghost btn-icon absolute right-3 top-3 sm:right-5 sm:top-5 text-lg" aria-label="Đóng">
               ✕
             </button>
 

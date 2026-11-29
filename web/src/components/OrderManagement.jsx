@@ -188,11 +188,11 @@ export default function OrderManagement() {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-v">
+      <div className="stat-grid grid grid-cols-2 lg:grid-cols-4 gap-v">
         <div className="stat-card">
           <div className="flex items-center justify-between">
             <span className="stat-label">Tổng Số Đơn</span>
-            <div className="p-2.5 bg-sky-100 rounded-xl text-sky-600"><Package className="w-5 h-5" /></div>
+            <div className="stat-icon p-2.5 bg-sky-100 rounded-xl text-sky-600"><Package className="w-5 h-5" /></div>
           </div>
           <div className="stat-value">{orders.length}</div>
         </div>
@@ -200,7 +200,7 @@ export default function OrderManagement() {
         <div className="stat-card">
           <div className="flex items-center justify-between">
             <span className="stat-label">Tổng Giá Trị Đã Chốt</span>
-            <div className="p-2.5 bg-emerald-100 rounded-xl text-emerald-600"><DollarSign className="w-5 h-5" /></div>
+            <div className="stat-icon p-2.5 bg-emerald-100 rounded-xl text-emerald-600"><DollarSign className="w-5 h-5" /></div>
           </div>
           <div className="stat-value text-emerald-600">{(totalValue / 1_000_000).toFixed(1)} <span className="text-base font-semibold text-slate-500">Tr VNĐ</span></div>
         </div>
@@ -208,7 +208,7 @@ export default function OrderManagement() {
         <div className="stat-card">
           <div className="flex items-center justify-between">
             <span className="stat-label">Đang Giao Nhận</span>
-            <div className="p-2.5 bg-sky-100 rounded-xl text-sky-600"><Truck className="w-5 h-5" /></div>
+            <div className="stat-icon p-2.5 bg-sky-100 rounded-xl text-sky-600"><Truck className="w-5 h-5" /></div>
           </div>
           <div className="stat-value text-sky-600">{inTransitCount}</div>
         </div>
@@ -216,7 +216,7 @@ export default function OrderManagement() {
         <div className="stat-card">
           <div className="flex items-center justify-between">
             <span className="stat-label">Đã Hoàn Tất</span>
-            <div className="p-2.5 bg-emerald-100 rounded-xl text-emerald-600"><CheckCircle2 className="w-5 h-5" /></div>
+            <div className="stat-icon p-2.5 bg-emerald-100 rounded-xl text-emerald-600"><CheckCircle2 className="w-5 h-5" /></div>
           </div>
           <div className="stat-value text-emerald-600">{deliveredCount}</div>
         </div>
@@ -231,7 +231,7 @@ export default function OrderManagement() {
             <p className="section-subtitle">Toàn bộ giao dịch giữa tàu đánh bắt và tàu thu gom / thương lái</p>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="filter-bar flex flex-wrap items-center gap-2.5 sm:w-auto">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -270,13 +270,13 @@ export default function OrderManagement() {
       </div>
 
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-6">
-          <div className="bg-white max-w-2xl w-full p-8 space-y-5 relative border border-slate-200 rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
-            <button onClick={() => setSelectedOrder(null)} className="btn btn-ghost btn-icon absolute right-5 top-5 text-lg" aria-label="Đóng">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white max-w-2xl w-full p-5 sm:p-8 space-y-5 relative border border-slate-200 rounded-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
+            <button onClick={() => setSelectedOrder(null)} className="btn btn-ghost btn-icon absolute right-3 top-3 sm:right-5 sm:top-5 text-lg" aria-label="Đóng">
               ✕
             </button>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 pr-10">
               <span className="badge badge-cyan">Chi Tiết Đơn Hàng</span>
               <StatusBadge status={selectedOrder.status} />
               <PaymentBadge paid={selectedOrder.is_paid} method={selectedOrder.payment?.payment_method} />
