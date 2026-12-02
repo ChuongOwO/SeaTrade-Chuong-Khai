@@ -1,78 +1,74 @@
 const pool = require('../../config/database');
 const env = require('../../config/env');
 
-const httpError = (statusCode, message) => Object.assign(new Error(message), { statusCode });
+const httpError = require('../../utils/httpError');
 
 /**
- * Tạo đơn hàng từ 1 offer đã ACCEPTED.
+ * Tạo đơn hàng từ 1 offer đã ACCEPTED, chạy trong transaction của nơi gọi (client).
  * Tự động tạo order + order_item + cập nhật batch status = SOLD.
  */
-const createOrderFromOffer = async (offer) => {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
+const createOrderFromOffer = async (client, offer) => {
+  // Lấy listing info
+  const listingResult = await client.query(
+    'SELECT * FROM seafood_listings WHERE id = $1',
+    [offer.listing_id]
+  );
+  const listing = listingResult.rows[0];
+  if (!listing) throw httpError(404, 'Listing không tồn tại');
 
-    // Lấy listing info
-    const listingResult = await client.query(
-      'SELECT * FROM seafood_listings WHERE id = $1',
-      [offer.listing_id]
-    );
-    const listing = listingResult.rows[0];
-    if (!listing) throw new Error('Listing không tồn tại');
-
-    // Mẻ cá phải còn trên chợ (chưa bị "Mua ngay" giữ hoặc đã bán)
-    const batchResult = await client.query(
-      'SELECT status FROM seafood_batches WHERE id = $1 FOR UPDATE',
-      [listing.batch_id]
-    );
-    if (batchResult.rows[0]?.status !== 'AVAILABLE') {
-      throw httpError(409, 'Mẻ cá này đã được người khác mua hoặc đang được giữ chờ thanh toán');
-    }
-
-    const totalAmount = parseFloat(offer.quantity_kg) * parseFloat(offer.price_per_kg);
-
-    // Tạo order
-    const orderResult = await client.query(
-      `INSERT INTO orders (buyer_id, seller_id, total_amount, status, accepted_offer_id, note)
-       VALUES ($1, $2, $3, 'CONFIRMED', $4, $5)
-       RETURNING *`,
-      [offer.buyer_id, offer.seller_id, totalAmount, offer.id, `Thỏa thuận giá qua chat`]
-    );
-    const order = orderResult.rows[0];
-
-    // Tạo order item
-    await client.query(
-      `INSERT INTO order_items (order_id, listing_id, quantity_kg, price_per_kg)
-       VALUES ($1, $2, $3, $4)`,
-      [order.id, offer.listing_id, offer.quantity_kg, offer.price_per_kg]
-    );
-
-    // Cập nhật listing status = SOLD
-    await client.query(
-      `UPDATE seafood_listings SET status = 'SOLD', updated_at = NOW() WHERE id = $1`,
-      [offer.listing_id]
-    );
-
-    // Cập nhật batch status = SOLD
-    await client.query(
-      `UPDATE seafood_batches SET status = 'SOLD', updated_at = NOW() WHERE id = $1`,
-      [listing.batch_id]
-    );
-
-    // Cập nhật conversation gắn order_id
-    await client.query(
-      `UPDATE conversations SET order_id = $1, updated_at = NOW() WHERE id = $2`,
-      [order.id, offer.conversation_id]
-    );
-
-    await client.query('COMMIT');
-    return order;
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
+  // Mẻ cá phải còn trên chợ (chưa bị "Mua ngay" giữ hoặc đã bán) và đúng chủ
+  const batchResult = await client.query(
+    `SELECT b.status, b.quantity_kg, v.owner_id
+     FROM seafood_batches b JOIN vessels v ON v.id = b.vessel_id
+     WHERE b.id = $1 FOR UPDATE OF b`,
+    [listing.batch_id]
+  );
+  const batch = batchResult.rows[0];
+  if (batch?.status !== 'AVAILABLE') {
+    throw httpError(409, 'Mẻ cá này đã được người khác mua hoặc đang được giữ chờ thanh toán');
   }
+  if (batch.owner_id !== offer.seller_id) throw httpError(403, 'Người bán không phải chủ của mẻ cá này');
+  if (Number(offer.quantity_kg) > Number(batch.quantity_kg)) {
+    throw httpError(409, 'Khối lượng thỏa thuận vượt quá mẻ cá');
+  }
+
+  const totalAmount = parseFloat(offer.quantity_kg) * parseFloat(offer.price_per_kg);
+
+  // Tạo order
+  const orderResult = await client.query(
+    `INSERT INTO orders (buyer_id, seller_id, total_amount, status, accepted_offer_id, note)
+     VALUES ($1, $2, $3, 'CONFIRMED', $4, $5)
+     RETURNING *`,
+    [offer.buyer_id, offer.seller_id, totalAmount, offer.id, `Thỏa thuận giá qua chat`]
+  );
+  const order = orderResult.rows[0];
+
+  // Tạo order item
+  await client.query(
+    `INSERT INTO order_items (order_id, listing_id, quantity_kg, price_per_kg)
+     VALUES ($1, $2, $3, $4)`,
+    [order.id, offer.listing_id, offer.quantity_kg, offer.price_per_kg]
+  );
+
+  // Cập nhật listing status = SOLD
+  await client.query(
+    `UPDATE seafood_listings SET status = 'SOLD', updated_at = NOW() WHERE id = $1`,
+    [offer.listing_id]
+  );
+
+  // Cập nhật batch status = SOLD
+  await client.query(
+    `UPDATE seafood_batches SET status = 'SOLD', updated_at = NOW() WHERE id = $1`,
+    [listing.batch_id]
+  );
+
+  // Cập nhật conversation gắn order_id
+  await client.query(
+    `UPDATE conversations SET order_id = $1, updated_at = NOW() WHERE id = $2`,
+    [order.id, offer.conversation_id]
+  );
+
+  return order;
 };
 
 /**
@@ -215,15 +211,6 @@ const createBuyNowOrder = async (batchId, buyerId) => {
  * Gọi trong transaction ngay khi đơn có khoản PAID (VNPay hoặc người bán xác nhận đã nhận tiền).
  * Đơn Mua ngay đang giữ hàng -> bán hẳn mẻ cá và bỏ hạn giữ. Đơn thương lượng: mẻ cá đã SOLD sẵn.
  */
-/** Mẻ cá của listing còn trên chợ không (chưa bị Mua ngay giữ / chưa bán). */
-const isListingBatchAvailable = async (listingId) => {
-  const res = await pool.query(
-    `SELECT b.status FROM seafood_listings l JOIN seafood_batches b ON b.id = l.batch_id WHERE l.id = $1`,
-    [listingId]
-  );
-  return res.rows[0]?.status === 'AVAILABLE';
-};
-
 const finalizePaidOrder = async (client, orderId) => {
   const res = await client.query(
     'UPDATE orders SET hold_expires_at = NULL, updated_at = NOW() WHERE id = $1 AND hold_expires_at IS NOT NULL RETURNING id',
@@ -305,7 +292,6 @@ module.exports = {
   getOrdersByUser,
   updateOrderStatus,
   createBuyNowOrder,
-  isListingBatchAvailable,
   finalizePaidOrder,
   releaseExpiredHolds,
 };
