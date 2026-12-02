@@ -14,7 +14,7 @@ import UserManual from './components/UserManual';
 import { INITIAL_POSTS, INITIAL_VESSELS, INITIAL_ORDERS } from './data/mockData';
 import { getToken } from './api/client';
 import { fetchCurrentUser, logoutAccount } from './api/auth';
-import { buildUserFromBackend } from './api/roleMeta';
+import { buildUserFromBackend, isAdminRole, ADMIN_ONLY_MESSAGE } from './api/roleMeta';
 import { canAccessTab } from './config/permissions';
 import { ShieldAlert } from 'lucide-react';
 
@@ -22,6 +22,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true); // đang kiểm tra token cũ lúc tải trang
   const [activeTab, setActiveTab] = useState('admin');
+  const [loginNotice, setLoginNotice] = useState('');
   const [posts] = useState(INITIAL_POSTS);
   const [vessels] = useState(INITIAL_VESSELS);
   const [orders] = useState(INITIAL_ORDERS);
@@ -39,6 +40,12 @@ export default function App() {
       try {
         const backendUser = await fetchCurrentUser();
         const user = buildUserFromBackend(backendUser);
+        if (!isAdminRole(user.role)) {
+          // Phiên cũ của ngư dân / thương lái từ trước khi web chỉ dành cho admin
+          logoutAccount();
+          setLoginNotice(ADMIN_ONLY_MESSAGE);
+          return;
+        }
         setCurrentUser(user);
         setActiveTab(user.defaultTab);
       } catch {
@@ -66,6 +73,7 @@ export default function App() {
 
   const handleLogout = () => {
     logoutAccount();
+    setLoginNotice('');
     setCurrentUser(null);
     setActiveTab('admin');
   };
@@ -79,10 +87,10 @@ export default function App() {
     );
   }
 
-  // Chưa đăng nhập -> chỉ hiện màn hình đăng nhập/đăng ký, chưa vào được hệ thống
+  // Chưa đăng nhập -> chỉ hiện màn hình đăng nhập, chưa vào được hệ thống
   // (Đặt SAU các hook useState/useEffect ở trên để không phá quy tắc Rules of Hooks)
   if (!currentUser) {
-    return <LoginScreen onLogin={handleLogin} />;
+    return <LoginScreen onLogin={handleLogin} notice={loginNotice} />;
   }
 
   // RBAC: kiểm tra lại lần nữa (ngoài việc Navbar đã ẩn sẵn các mục không được

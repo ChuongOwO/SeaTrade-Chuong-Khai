@@ -27,7 +27,12 @@ export const ROLE_META = {
   },
 };
 
-// Chuyển user object trả về từ backend (auth.controller.js: register/login/getMe)
+export const ADMIN_ONLY_MESSAGE =
+  'Trang web chỉ dành cho quản trị viên. Ngư dân và thương lái vui lòng dùng ứng dụng di động SeaTrade AI.';
+
+export const isAdminRole = (role) => role === 'ADMIN';
+
+// Chuyển user object trả về từ backend (auth.controller.js: login/getMe)
 // thành user object mà App.jsx / Navbar.jsx đang cần (name, roleLabel, defaultTab).
 export function buildUserFromBackend(backendUser) {
   const roleKey = (backendUser.role || 'FISHERMAN').toUpperCase();
