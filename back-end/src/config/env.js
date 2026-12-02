@@ -5,6 +5,10 @@ module.exports = {
   dbUrl: process.env.DATABASE_URL,
   jwtSecret: process.env.JWT_SECRET || 'super_secret_jwt_key_cho_seatrade_2026',
 
+  // CHỈ dùng khi demo: hiện mã OTP đặt lại mật khẩu ngay trong app, ai biết số điện thoại cũng
+  // đổi được mật khẩu (trừ ADMIN). Mặc định tắt -> chức năng quên mật khẩu báo tạm tắt.
+  otpDemoMode: process.env.OTP_DEMO_MODE === 'true',
+
   // Số phút giữ mẻ cá cho đơn "Mua ngay" chờ thanh toán; hết hạn thì mẻ cá quay lại chợ.
   orderHoldMinutes: parseInt(process.env.ORDER_HOLD_MINUTES || '15', 10),
 
