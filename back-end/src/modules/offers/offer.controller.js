@@ -1,5 +1,4 @@
 const offerService = require('./offer.service');
-const orderService = require('../orders/order.service');
 const listingService = require('../listings/listing.service');
 const chatService = require('../chat/chat.service');
 
@@ -14,6 +13,14 @@ const createOffer = async (req, res, next) => {
     if (!isParticipant) {
       return res.status(403).json({ status: 403, message: 'Bạn không thuộc cuộc hội thoại này' });
     }
+
+    if (seller_id === myId) {
+      return res.status(400).json({ status: 400, message: 'Bạn không thể chào giá mẻ cá của chính mình' });
+    }
+    if (!(await chatService.checkParticipant(conversation_id, seller_id))) {
+      return res.status(403).json({ status: 403, message: 'Người bán không thuộc cuộc hội thoại này' });
+    }
+    await offerService.assertBatchCanBeOffered({ batchId: batch_id, sellerId: seller_id, quantityKg: quantity_kg });
 
     // Tìm hoặc tạo listing từ batch
     const listing = await listingService.findOrCreateListingForBatch(batch_id, seller_id);
@@ -73,23 +80,14 @@ const acceptOffer = async (req, res, next) => {
       return res.status(404).json({ status: 404, message: 'Không tìm thấy đề xuất' });
     }
 
-    // Chỉ seller mới được accept
     if (offer.seller_id !== myId && offer.buyer_id !== myId) {
       return res.status(403).json({ status: 403, message: 'Bạn không có quyền xử lý đề xuất này' });
     }
-
-    // Mẻ cá có thể vừa bị người khác bấm "Mua ngay" -> không cho chốt offer nữa.
-    if (!(await orderService.isListingBatchAvailable(offer.listing_id))) {
-      return res.status(409).json({
-        status: 409,
-        message: 'Mẻ cá này đã được người khác mua hoặc đang được giữ chờ thanh toán',
-      });
+    if (offer.proposer_id === myId) {
+      return res.status(403).json({ status: 403, message: 'Bạn không thể tự chấp nhận giá do mình đưa ra' });
     }
 
-    const accepted = await offerService.acceptOffer(offerId);
-
-    // Tạo đơn hàng tự động
-    const order = await orderService.createOrderFromOffer(accepted);
+    const { offer: accepted, order } = await offerService.acceptOffer(offerId);
 
     // Gửi tin nhắn xác nhận vào chat
     const total = parseFloat(accepted.quantity_kg) * parseFloat(accepted.price_per_kg);
@@ -171,6 +169,9 @@ const counterOffer = async (req, res, next) => {
     }
     if (offer.seller_id !== myId && offer.buyer_id !== myId) {
       return res.status(403).json({ status: 403, message: 'Bạn không có quyền trả giá đề xuất này' });
+    }
+    if (offer.proposer_id === myId) {
+      return res.status(403).json({ status: 403, message: 'Bạn không thể tự trả giá đề xuất của mình' });
     }
 
     const newOffer = await offerService.counterOffer(offerId, { price_per_kg, quantity_kg, message });
