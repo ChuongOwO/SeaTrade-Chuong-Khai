@@ -8,12 +8,13 @@ const assertBatchOpen = (batch, quantityKg) => {
   if (batch.status !== 'AVAILABLE') {
     throw httpError(409, 'Mẻ cá này đã được người khác mua hoặc đang được giữ chờ thanh toán');
   }
-  if (Number(quantityKg) > Number(batch.quantity_kg)) {
-    throw httpError(400, `Khối lượng vượt quá mẻ cá (còn ${Number(batch.quantity_kg)} kg)`);
+  // Chỉ bán cả mẻ, giống "Mua ngay"
+  if (Number(quantityKg) !== Number(batch.quantity_kg)) {
+    throw httpError(400, `Chỉ bán cả mẻ ${Number(batch.quantity_kg)} kg. Hãy mở lại mẻ cá từ Chợ để thương lượng đúng khối lượng`);
   }
 };
 
-/** Mẻ cá phải tồn tại, thuộc đúng người bán, còn trên chợ và đủ khối lượng. */
+/** Mẻ cá phải tồn tại, thuộc đúng người bán, còn trên chợ và được chào mua cả mẻ. */
 const assertBatchCanBeOffered = async ({ batchId, sellerId, quantityKg }) => {
   const result = await pool.query(
     `SELECT b.status, b.quantity_kg, v.owner_id

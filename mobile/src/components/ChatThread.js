@@ -59,11 +59,13 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
   const [priceModalVisible, setPriceModalVisible] = useState(false);
   const [counterModalVisible, setCounterModalVisible] = useState(false);
   const [priceInput, setPriceInput] = useState('');
-  const [qtyInput, setQtyInput] = useState('');
   const [counterTargetOffer, setCounterTargetOffer] = useState(null);
   const [fullScreenImage, setFullScreenImage] = useState(null);
   const listRef = useRef(null);
   const navigation = useNavigation();
+  // Chỉ bán cả mẻ nên khối lượng lấy từ mẻ cá / đề xuất, không cho nhập
+  const batchKg = parseFloat(negotiation?.quantity_kg) || 0;
+  const counterKg = parseFloat(counterTargetOffer?.quantity_kg) || 0;
 
   useEffect(() => {
     AsyncStorage.getItem('userData').then((raw) => {
@@ -80,7 +82,6 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
           const ctx = JSON.parse(raw);
           if (ctx.conversation_id === conversation.id) {
             setNegotiation(ctx);
-            setQtyInput(String(ctx.quantity_kg || ''));
             return;
           }
         } catch { }
@@ -225,13 +226,12 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
   // === Đề xuất giá ===
   const handleSubmitOffer = async () => {
     const price = parseFloat(priceInput);
-    const qty = parseFloat(qtyInput);
-    if (!price || price <= 0 || !qty || qty <= 0) {
-      Alert.alert('Lỗi', 'Vui lòng nhập giá và số lượng hợp lệ.');
+    if (!price || price <= 0) {
+      Alert.alert('Lỗi', 'Vui lòng nhập giá hợp lệ.');
       return;
     }
-    if (!negotiation) {
-      Alert.alert('Lỗi', 'Không có thông tin mẻ cá để thương lượng.');
+    if (!negotiation || batchKg <= 0) {
+      Alert.alert('Lỗi', 'Không có thông tin mẻ cá để thương lượng. Hãy mở lại mẻ cá từ Chợ.');
       return;
     }
     setPriceModalVisible(false);
@@ -245,7 +245,7 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
           conversation_id: conversation.id,
           batch_id: negotiation.batch_id,
           seller_id: negotiation.seller_id,
-          quantity_kg: qty,
+          quantity_kg: batchKg,
           price_per_kg: price,
         }),
       });
@@ -315,7 +315,6 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
 
   const handleSubmitCounter = async () => {
     const price = parseFloat(priceInput);
-    const qty = parseFloat(qtyInput) || counterTargetOffer?.quantity_kg;
     if (!price || price <= 0) {
       Alert.alert('Lỗi', 'Vui lòng nhập giá hợp lệ.');
       return;
@@ -327,7 +326,7 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
       const res = await fetch(`${API_URL}/api/offers/${counterTargetOffer.offer_id}/counter`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ price_per_kg: price, quantity_kg: qty }),
+        body: JSON.stringify({ price_per_kg: price, quantity_kg: counterKg }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Không thể trả giá');
@@ -456,7 +455,6 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.counterBtn} onPress={() => {
                   setCounterTargetOffer(data);
-                  setQtyInput(String(data.quantity_kg));
                   setPriceInput('');
                   setCounterModalVisible(true);
                 }}>
@@ -714,17 +712,11 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
               onChangeText={setPriceInput}
               autoFocus
             />
-            <Text style={styles.modalLabel}>Số lượng (kg)</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="VD: 50"
-              keyboardType="numeric"
-              value={qtyInput}
-              onChangeText={setQtyInput}
-            />
-            {priceInput && qtyInput ? (
+            <Text style={styles.modalLabel}>Khối lượng (bán cả mẻ)</Text>
+            <Text style={styles.modalReadOnly}>{batchKg} kg</Text>
+            {priceInput ? (
               <Text style={styles.modalTotal}>
-                Tổng: {formatVND(parseFloat(priceInput || 0) * parseFloat(qtyInput || 0))}
+                Tổng: {formatVND(parseFloat(priceInput) * batchKg)}
               </Text>
             ) : null}
             <View style={styles.modalActions}>
@@ -756,17 +748,11 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
               onChangeText={setPriceInput}
               autoFocus
             />
-            <Text style={styles.modalLabel}>Số lượng (kg)</Text>
-            <TextInput
-              style={styles.modalInput}
-              placeholder="VD: 50"
-              keyboardType="numeric"
-              value={qtyInput}
-              onChangeText={setQtyInput}
-            />
-            {priceInput && qtyInput ? (
+            <Text style={styles.modalLabel}>Khối lượng (bán cả mẻ)</Text>
+            <Text style={styles.modalReadOnly}>{counterKg} kg</Text>
+            {priceInput ? (
               <Text style={styles.modalTotal}>
-                Tổng: {formatVND(parseFloat(priceInput || 0) * parseFloat(qtyInput || 0))}
+                Tổng: {formatVND(parseFloat(priceInput) * counterKg)}
               </Text>
             ) : null}
             <View style={styles.modalActions}>
@@ -935,6 +921,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 12,
     fontSize: 16, color: colors.textPrimary, borderWidth: 1, borderColor: colors.border,
   },
+  modalReadOnly: { fontSize: 16, fontWeight: '600', color: colors.textPrimary, paddingVertical: 8 },
   modalTotal: {
     fontSize: 16, fontWeight: 'bold', color: colors.success, marginTop: 12, textAlign: 'right',
   },
