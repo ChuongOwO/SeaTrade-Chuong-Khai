@@ -35,11 +35,11 @@ export default function ForgotPasswordScreen({ navigation }) {
       
       if (!res.ok) throw new Error(data.message || 'Lỗi gửi yêu cầu');
       
-      // Ở DEV mode, API sẽ trả về dev_otp để dễ test
+      // Chế độ demo của máy chủ (OTP_DEMO_MODE): mã hiện ngay trong app thay cho tin nhắn SMS
       if (data.dev_otp) {
-        Alert.alert('Môi trường Test', `Mã OTP của bạn là: ${data.dev_otp}\n\n(Lưu ý: OTP này cũng được in ra ở terminal Node.js)`);
+        Alert.alert('Mã OTP (bản demo)', `Mã của bạn là: ${data.dev_otp}\n\nMã có hiệu lực trong 5 phút.`);
       } else {
-        Alert.alert('Thành công', data.message);
+        Alert.alert('Đã nhận yêu cầu', data.message);
       }
       setStep(2); // Chuyển sang bước nhập OTP
     } catch (e) {
@@ -125,8 +125,8 @@ export default function ForgotPasswordScreen({ navigation }) {
             {step === 1 ? 'Quên mật khẩu?' : (step === 2 ? 'Nhập mã OTP' : 'Mật khẩu mới')}
           </Text>
           <Text style={styles.subtitle}>
-            {step === 1 && 'Nhập số điện thoại đã đăng ký. Chúng tôi sẽ gửi mã OTP để đặt lại mật khẩu.'}
-            {step === 2 && `Mã OTP gồm 6 chữ số đã được gửi đến số ${phone}.`}
+            {step === 1 && 'Nhập số điện thoại đã đăng ký để lấy mã OTP đặt lại mật khẩu.'}
+            {step === 2 && `Nhập mã OTP gồm 6 chữ số của số ${phone}.`}
             {step === 3 && 'Vui lòng thiết lập mật khẩu mới cho tài khoản của bạn.'}
           </Text>
 
@@ -148,7 +148,7 @@ export default function ForgotPasswordScreen({ navigation }) {
                 </View>
                 <TouchableOpacity style={[styles.submitBtn, loading && styles.submitBtnDisabled]} onPress={handleSendOtp} disabled={loading}>
                   <Ionicons name="send-outline" size={18} color="#fff" style={{ marginRight: 8 }} />
-                  <Text style={styles.submitBtnText}>{loading ? 'Đang gửi...' : 'Gửi mã OTP'}</Text>
+                  <Text style={styles.submitBtnText}>{loading ? 'Đang xử lý...' : 'Lấy mã OTP'}</Text>
                 </TouchableOpacity>
               </>
             )}

@@ -150,6 +150,8 @@ router.post('/avatar', authMiddleware, upload.single('avatar'), authController.u
  *         description: Dữ liệu không hợp lệ
  *       429:
  *         description: Vượt quá giới hạn yêu cầu OTP
+ *       503:
+ *         description: Chức năng đang tắt (OTP_DEMO_MODE khác true)
  */
 router.post('/forgot-password', validate(forgotPasswordSchema), passwordController.forgotPassword);
 
