@@ -4,7 +4,7 @@ const { previewMessage } = require('./message.preview');
 // Tìm user theo SĐT (dùng để bắt đầu 1 cuộc hội thoại mới bằng SĐT của đối tác)
 const findUserByPhone = async (phone) => {
   const result = await pool.query(
-    'SELECT id, phone, full_name, avatar_url, role FROM users WHERE phone = $1',
+    'SELECT id, phone, full_name, avatar_url, role FROM users WHERE phone = $1 AND deleted_at IS NULL',
     [phone]
   );
   return result.rows[0];

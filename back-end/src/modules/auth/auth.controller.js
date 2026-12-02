@@ -88,6 +88,9 @@ const login = async (req, res, next) => {
     }
 
     // 3. Kiểm tra trạng thái tài khoản
+    if (user.deleted_at) {
+      return res.status(403).json({ status: 403, message: 'Tài khoản của bạn đã bị xóa. Vui lòng liên hệ quản trị viên' });
+    }
     if (user.status !== 'ACTIVE') {
       return res.status(403).json({ status: 403, message: 'Tài khoản của bạn đã bị vô hiệu hóa hoặc khóa' });
     }

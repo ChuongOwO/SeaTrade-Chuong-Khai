@@ -7,7 +7,8 @@ const crypto = require('crypto');
 // thật, tạo phiếu chờ duyệt thật. Chỉ khác: hiểu câu hỏi bằng từ khoá đơn giản
 // thay vì mô hình ngôn ngữ.
 
-const PHONE_PATTERN = /0\d{8,10}/;
+const PHONE_PATTERN = /0\d{8,12}/;
+const VESSEL_CODE_PATTERN = /[A-Z0-9]+(?:-[A-Z0-9]+)+/i;
 
 // Bỏ dấu tiếng Việt để so khớp từ khoá ("Khoá" == "khoa")
 const normalize = (text) =>
@@ -30,7 +31,8 @@ const ORDER_STATUS_KEYWORDS = [
 ];
 
 // Thao tác ghi tài khoản: [từ khoá, trạng thái mới]
-const USER_ACTIONS = [['mo khoa', 'ACTIVE'], ['mo lai', 'ACTIVE'], ['tam ngung', 'INACTIVE'], ['khoa', 'BANNED']];
+// Từ khoá xoá phải đứng trước để 'xoá tài khoản ... bị khoá' không thành lệnh khoá
+const USER_ACTIONS = [['xoa', 'DELETE'], ['mo khoa', 'ACTIVE'], ['mo lai', 'ACTIVE'], ['tam ngung', 'INACTIVE'], ['khoa', 'BANNED']];
 
 const detectOrderStatuses = (text) =>
   ORDER_STATUS_KEYWORDS.filter(([keyword]) => text.includes(keyword)).map(([, status]) => status);
@@ -41,8 +43,13 @@ const detectUserAction = (text) => {
   return phone && action ? { phone, status: action[1] } : null;
 };
 
+const detectVesselDeletion = (question) =>
+  /xoa.*tau/.test(normalize(question)) ? question.match(VESSEL_CODE_PATTERN)?.[0] : null;
+
 const planToolCall = (question) => {
   const text = normalize(question);
+  const vesselCode = detectVesselDeletion(question);
+  if (vesselCode) return functionCall('search_vessels', { keyword: vesselCode });
   const userAction = detectUserAction(text);
 
   if (userAction) return functionCall('search_users', { keyword: userAction.phone });
@@ -130,12 +137,26 @@ const lastQuestion = (contents) => contents.map(questionOf).filter(Boolean).at(-
 const proposeUserAction = (result, userAction) => {
   const user = result.rows[0];
   if (!user) return reply(textPart(`Không tìm thấy tài khoản có SĐT ${userAction.phone}.`));
+  if (userAction.status === 'DELETE') {
+    return reply(
+      textPart(`Tìm thấy tài khoản ${user.full_name} (${user.phone}). Mình đề xuất xóa:`),
+      functionCall('delete_user', { user_id: user.id, reason: 'Theo yêu cầu của admin' })
+    );
+  }
   if (user.status === userAction.status) {
     return reply(textPart(`Tài khoản ${user.full_name} (${user.phone}) đã ở trạng thái ${user.status}, không cần đổi.`));
   }
   return reply(
     textPart(`Tìm thấy tài khoản ${user.full_name} (${user.phone}), vai trò ${user.role}, đang ${user.status}. Mình đề xuất thao tác sau:`),
     functionCall('update_user', { user_id: user.id, status: userAction.status, reason: 'Theo yêu cầu của admin' })
+  );
+};
+
+const proposeVesselDeletion = ({ rows }) => {
+  if (rows.length === 0) return reply(textPart('Không tìm thấy tàu phù hợp.'));
+  return reply(
+    textPart(`Mình đề xuất xóa ${rows.length} tàu:`),
+    ...rows.map(vessel => functionCall('delete_vessel', { vessel_id: vessel.id, reason: 'Theo yêu cầu của admin' }))
   );
 };
 
@@ -149,7 +170,12 @@ const answerFromToolResult = (contents) => {
       : 'Đã huỷ thao tác theo quyết định của bạn, dữ liệu không thay đổi.'));
   }
 
+  if (['delete_user', 'delete_vessel'].includes(name)) {
+    return reply(textPart(payload.done ? 'Đã xóa.' : 'Đã huỷ thao tác theo quyết định của bạn, dữ liệu không thay đổi.'));
+  }
+
   const question = lastQuestion(contents);
+  if (name === 'search_vessels' && detectVesselDeletion(question)) return proposeVesselDeletion(payload);
   const userAction = detectUserAction(normalize(question));
   if (name === 'search_users' && userAction) return proposeUserAction(payload, userAction);
   return reply(textPart(SUMMARIZERS[name](payload, question)));

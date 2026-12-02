@@ -1,4 +1,8 @@
 const pool = require('../../config/database');
+const httpError = require('../../utils/httpError');
+
+// Giá trị lọc riêng của trang Người Dùng, không phải giá trị trong enum user_status
+const DELETED_FILTER = 'DELETED';
 
 /**
  * Danh sách tài khoản (không trả password_hash) kèm số tàu đang sở hữu.
@@ -8,17 +12,19 @@ const listUsers = async ({ search, role, status }) => {
   const query = `
     SELECT
       u.id, u.full_name, u.phone, u.email, u.avatar_url, u.role, u.status,
-      u.created_at, u.updated_at,
+      u.created_at, u.updated_at, u.deleted_at,
       COUNT(v.id)::int AS vessel_count
     FROM users u
     LEFT JOIN vessels v ON v.owner_id = u.id
     WHERE ($1::text IS NULL OR u.full_name ILIKE $1 OR u.phone ILIKE $1 OR u.email ILIKE $1)
       AND ($2::user_role IS NULL OR u.role = $2)
       AND ($3::user_status IS NULL OR u.status = $3)
+      AND (u.deleted_at IS NOT NULL) = $4
     GROUP BY u.id
     ORDER BY u.created_at DESC
   `;
-  const values = [search ? `%${search}%` : null, role || null, status || null];
+  const showDeleted = status === DELETED_FILTER;
+  const values = [search ? `%${search}%` : null, role || null, showDeleted ? null : status || null, showDeleted];
   const result = await pool.query(query, values);
   return result.rows;
 };
@@ -30,11 +36,93 @@ const updateUser = async (userId, { role, status }) => {
      SET role = COALESCE($1::user_role, role),
          status = COALESCE($2::user_status, status),
          updated_at = NOW()
-     WHERE id = $3
+     WHERE id = $3 AND deleted_at IS NULL
      RETURNING id, full_name, phone, email, role, status, updated_at`,
     [role || null, status || null, userId]
   );
   return result.rows[0] || null;
+};
+
+const findActiveUser = async (userId) => {
+  const result = await pool.query(
+    'SELECT id, full_name, phone, role, status FROM users WHERE id = $1 AND deleted_at IS NULL',
+    [userId]
+  );
+  return result.rows[0] || null;
+};
+
+/** Kiểm tra trước khi xóa mềm; trả về tài khoản nếu được phép xóa. */
+const assertUserDeletable = async (userId, adminId) => {
+  if (userId === adminId) throw httpError(400, 'Không thể tự xóa tài khoản của chính mình');
+  const user = await findActiveUser(userId);
+  if (!user) throw httpError(404, 'Không tìm thấy người dùng');
+  if (user.role === 'ADMIN') throw httpError(409, 'Không thể xóa tài khoản quản trị viên. Hãy đổi vai trò trước');
+  await assertNoOpenOrders(pool, userId);
+  return user;
+};
+
+const assertNoOpenOrders = async (db, userId) => {
+  const result = await db.query(
+    `SELECT COUNT(*)::int AS count FROM orders
+     WHERE (buyer_id = $1 OR seller_id = $1) AND status IN ('PENDING', 'CONFIRMED', 'IN_TRANSIT')`,
+    [userId]
+  );
+  const { count } = result.rows[0];
+  if (count > 0) throw httpError(409, `Tài khoản còn ${count} đơn hàng chưa hoàn tất. Hãy xử lý hoặc hủy các đơn này trước khi xóa`);
+};
+
+/**
+ * Xóa mềm: giữ đơn hàng và tin nhắn, rút tàu và mẻ đang bán khỏi hệ thống.
+ * Khóa theo thứ tự chào giá -> mẻ cá -> tài khoản, giống luồng chốt giá và Mua ngay, để không deadlock.
+ */
+const deleteUser = async (userId, adminId) => {
+  await assertUserDeletable(userId, adminId);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `UPDATE offers SET status = 'CANCELLED', responded_at = NOW()
+       WHERE (buyer_id = $1 OR seller_id = $1) AND status = 'PENDING'`,
+      [userId]
+    );
+    await client.query(
+      `UPDATE seafood_batches SET status = 'EXPIRED', updated_at = NOW()
+       WHERE status = 'AVAILABLE' AND vessel_id IN (SELECT id FROM vessels WHERE owner_id = $1)`,
+      [userId]
+    );
+    // FOR UPDATE chặn cả khóa ngoại của đơn đang được tạo đồng thời (UPDATE thường thì không)
+    await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    const deleted = await client.query(
+      `UPDATE users SET deleted_at = NOW(), updated_at = NOW()
+       WHERE id = $1 AND deleted_at IS NULL AND role <> 'ADMIN'
+       RETURNING id, full_name, phone, role, status, deleted_at`,
+      [userId]
+    );
+    if (!deleted.rows[0]) throw httpError(409, 'Tài khoản vừa được thay đổi, hãy tải lại danh sách');
+    // Kiểm tra lại sau khi khóa: đơn vừa tạo đồng thời cũng chặn việc xóa
+    await assertNoOpenOrders(client, userId);
+    await client.query("UPDATE vessels SET status = 'INACTIVE', updated_at = NOW() WHERE owner_id = $1", [userId]);
+    await client.query('COMMIT');
+    return deleted.rows[0];
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+// Chỉ mở lại tài khoản; tàu và mẻ cá phải bật lại bằng tay
+const restoreUser = async (userId) => {
+  const result = await pool.query(
+    `UPDATE users SET deleted_at = NULL, updated_at = NOW()
+     WHERE id = $1 AND deleted_at IS NOT NULL
+     RETURNING id, full_name, phone, role, status, deleted_at`,
+    [userId]
+  );
+  if (!result.rows[0]) throw httpError(404, 'Không tìm thấy tài khoản đã xóa');
+  return result.rows[0];
 };
 
 // table/column là hằng số nội bộ (không lấy từ request) nên ghép chuỗi an toàn
@@ -126,8 +214,8 @@ const getStats = async (filters = {}) => {
     speciesVolume,
     monthlyOrders
   ] = await Promise.all([
-    countBy('users', 'role'),
-    countBy('users', 'status'),
+    countBy('users', 'role', 'deleted_at IS NULL'),
+    countBy('users', 'status', 'deleted_at IS NULL'),
     countBy('vessels', 'status'),
     countBy('seafood_batches', 'status', dateFilter.whereSql, params),
     countBy('orders', 'status', dateFilter.whereSql, params),
@@ -147,4 +235,4 @@ const getStats = async (filters = {}) => {
   };
 };
 
-module.exports = { listUsers, updateUser, getStats };
+module.exports = { listUsers, updateUser, findActiveUser, assertUserDeletable, deleteUser, restoreUser, getStats };

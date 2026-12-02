@@ -40,6 +40,26 @@ const updateUser = async (req, res, next) => {
   }
 };
 
+// [DELETE] /api/admin/users/:id — xóa mềm
+const deleteUser = async (req, res, next) => {
+  try {
+    const user = await adminService.deleteUser(req.params.id, req.user.id);
+    res.json({ status: 200, message: 'Đã xóa tài khoản', metadata: user });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// [POST] /api/admin/users/:id/restore
+const restoreUser = async (req, res, next) => {
+  try {
+    const user = await adminService.restoreUser(req.params.id);
+    res.json({ status: 200, message: 'Đã khôi phục tài khoản', metadata: user });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // [GET] /api/admin/stats
 const getStats = async (req, res, next) => {
   try {
@@ -54,4 +74,4 @@ const getStats = async (req, res, next) => {
   }
 };
 
-module.exports = { getUsers, updateUser, getStats };
+module.exports = { getUsers, updateUser, deleteUser, restoreUser, getStats };

@@ -3,13 +3,14 @@ const router = express.Router();
 const adminController = require('./admin.controller');
 const agentController = require('./agent/agent.controller');
 const {
-  listUsersQuerySchema, updateUserSchema, statsQuerySchema, agentChatSchema, agentConfirmSchema, validate
+  listUsersQuerySchema, updateUserSchema, statsQuerySchema, agentChatSchema, agentConfirmSchema, validate, validateUserId
 } = require('./admin.validation');
 const authMiddleware = require('../../middleware/auth.middleware');
 const requireRole = require('../../middleware/role.middleware');
 
 // Toàn bộ route quản trị chỉ dành cho ADMIN
 router.use(authMiddleware, requireRole('ADMIN'));
+router.param('id', validateUserId);
 
 /**
  * @swagger
@@ -28,7 +29,7 @@ router.use(authMiddleware, requireRole('ADMIN'));
  *         schema: { type: string, enum: [FISHERMAN, COLLECTOR, TRADER, ADMIN] }
  *       - in: query
  *         name: status
- *         schema: { type: string, enum: [ACTIVE, INACTIVE, BANNED] }
+ *         schema: { type: string, enum: [ACTIVE, INACTIVE, BANNED, DELETED] }
  *     responses:
  *       200:
  *         description: Danh sách người dùng
@@ -61,6 +62,50 @@ router.get('/users', validate(listUsersQuerySchema, 'query'), adminController.ge
  *         description: Cập nhật thành công
  */
 router.patch('/users/:id', validate(updateUserSchema), adminController.updateUser);
+
+/**
+ * @swagger
+ * /api/admin/users/{id}:
+ *   delete:
+ *     summary: Xóa mềm tài khoản (ADMIN)
+ *     tags: [Admin]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Đã xóa
+ *       404:
+ *         description: Không tìm thấy người dùng
+ *       409:
+ *         description: Tài khoản là ADMIN hoặc còn đơn hàng chưa hoàn tất
+ */
+router.delete('/users/:id', adminController.deleteUser);
+
+/**
+ * @swagger
+ * /api/admin/users/{id}/restore:
+ *   post:
+ *     summary: Khôi phục tài khoản đã xóa (ADMIN)
+ *     tags: [Admin]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Đã khôi phục
+ *       404:
+ *         description: Không tìm thấy tài khoản đã xóa
+ */
+router.post('/users/:id/restore', adminController.restoreUser);
 
 /**
  * @swagger

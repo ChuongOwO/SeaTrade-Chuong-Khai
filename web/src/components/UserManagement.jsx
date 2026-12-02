@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Search, RefreshCw, AlertTriangle, Lock, Unlock } from 'lucide-react';
-import { fetchUsers, updateUser } from '../api/admin';
+import { Users, Search, RefreshCw, AlertTriangle, Lock, Unlock, Trash2, RotateCcw } from 'lucide-react';
+import { fetchUsers, updateUser, deleteUser, restoreUser } from '../api/admin';
 
 // Khớp enum user_role / user_status trong back-end/migrations/V1__init_schema.sql
 const ROLES = {
@@ -16,12 +16,17 @@ const STATUSES = {
   BANNED: { label: 'Bị khóa', badge: 'badge-rose' }
 };
 
+const DELETED_FILTER = 'DELETED';
+const DELETED_STATUS = { label: 'Đã xóa', badge: 'badge-rose' };
+
 export default function UserManagement({ currentUser }) {
   const [users, setUsers] = useState([]);
   const [filters, setFilters] = useState({ search: '', role: '', status: '' });
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
 
   const loadUsers = async (activeFilters) => {
     setIsLoading(true);
@@ -56,11 +61,76 @@ export default function UserManagement({ currentUser }) {
     }
   };
 
+  const removeFromList = (userId) => setUsers(current => current.filter(u => u.id !== userId));
+
+  const openDeleteConfirm = (user) => {
+    setDeleteError('');
+    setDeleteTarget(user);
+  };
+
+  const confirmDelete = async () => {
+    setUpdatingId(deleteTarget.id);
+    setDeleteError('');
+    try {
+      await deleteUser(deleteTarget.id);
+      removeFromList(deleteTarget.id);
+      setDeleteTarget(null);
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleRestore = async (user) => {
+    setUpdatingId(user.id);
+    setErrorMsg('');
+    try {
+      await restoreUser(user.id);
+      removeFromList(user.id);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const renderActions = (user, isBusy) => {
+    if (user.deleted_at) {
+      return (
+        <button onClick={() => handleRestore(user)} disabled={isBusy} className="btn btn-sm btn-outline">
+          <RotateCcw className="w-4 h-4" /> Khôi phục
+        </button>
+      );
+    }
+    const isLocked = user.status !== 'ACTIVE';
+    return (
+      <div className="flex justify-end gap-2">
+        <button
+          onClick={() => applyChange(user, { status: isLocked ? 'ACTIVE' : 'BANNED' })}
+          disabled={isBusy}
+          className={`btn btn-sm ${isLocked ? 'btn-outline' : 'btn-outline-destructive'}`}
+        >
+          {isLocked ? <><Unlock className="w-4 h-4" /> Mở khóa</> : <><Lock className="w-4 h-4" /> Khóa</>}
+        </button>
+        {user.role !== 'ADMIN' && (
+          <button
+            onClick={() => openDeleteConfirm(user)}
+            disabled={isBusy}
+            className="btn btn-sm btn-outline-destructive"
+            aria-label={`Xóa tài khoản ${user.full_name}`}
+          >
+            <Trash2 className="w-4 h-4" /> Xóa
+          </button>
+        )}
+      </div>
+    );
+  };
+
   const renderUserRow = (user) => {
     const isSelf = user.id === currentUser?.id;
     const isBusy = updatingId === user.id;
-    const status = STATUSES[user.status] || { label: user.status, badge: 'badge-cyan' };
-    const isLocked = user.status !== 'ACTIVE';
+    const status = user.deleted_at ? DELETED_STATUS : STATUSES[user.status] || { label: user.status, badge: 'badge-cyan' };
 
     return (
       <tr key={user.id}>
@@ -72,7 +142,7 @@ export default function UserManagement({ currentUser }) {
         <td>
           <select
             value={user.role}
-            disabled={isSelf || isBusy}
+            disabled={isSelf || isBusy || Boolean(user.deleted_at)}
             onChange={(e) => applyChange(user, { role: e.target.value })}
             className="input-field text-sm"
             aria-label={`Vai trò của ${user.full_name}`}
@@ -84,15 +154,7 @@ export default function UserManagement({ currentUser }) {
         <td><span className={`badge-sm ${status.badge}`}>{status.label}</span></td>
         <td className="text-xs text-slate-500">{new Date(user.created_at).toLocaleDateString('vi-VN')}</td>
         <td className="text-right">
-          {!isSelf && (
-            <button
-              onClick={() => applyChange(user, { status: isLocked ? 'ACTIVE' : 'BANNED' })}
-              disabled={isBusy}
-              className={`btn btn-sm ${isLocked ? 'btn-outline' : 'btn-outline-destructive'}`}
-            >
-              {isLocked ? <><Unlock className="w-4 h-4" /> Mở khóa</> : <><Lock className="w-4 h-4" /> Khóa</>}
-            </button>
-          )}
+          {!isSelf && renderActions(user, isBusy)}
         </td>
       </tr>
     );
@@ -105,8 +167,8 @@ export default function UserManagement({ currentUser }) {
         <div>
           <h2 className="page-header-title">Quản Lý Người Dùng</h2>
           <p className="page-header-desc">
-            Xem danh sách tài khoản, đổi vai trò và khóa / mở khóa tài khoản.
-            Thay đổi vai trò có hiệu lực từ lần đăng nhập kế tiếp của người dùng; tài khoản bị khóa không đăng nhập lại được.
+            Xem danh sách tài khoản, đổi vai trò, khóa hoặc xóa tài khoản. Thay đổi có hiệu lực ngay.
+            Tài khoản đã xóa nằm trong bộ lọc Đã xóa và khôi phục lại được.
           </p>
         </div>
         <button type="button" onClick={() => loadUsers(filters)} className="btn btn-outline shrink-0" disabled={isLoading}>
@@ -138,6 +200,7 @@ export default function UserManagement({ currentUser }) {
             <select value={filters.status} onChange={updateFilter('status')} className="input-field">
               <option value="">Tất cả trạng thái</option>
               {Object.entries(STATUSES).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
+              <option value={DELETED_FILTER}>{DELETED_STATUS.label}</option>
             </select>
           </div>
         </div>
@@ -171,6 +234,26 @@ export default function UserManagement({ currentUser }) {
           </table>
         </div>
       </div>
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+          <div role="dialog" aria-modal="true" aria-labelledby="delete-user-title" className="bg-white max-w-sm w-full p-6 space-y-4 border border-slate-200 rounded-2xl shadow-2xl text-center">
+            <div className="w-12 h-12 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+            <h3 id="delete-user-title" className="text-base font-bold text-slate-900">Xóa tài khoản {deleteTarget.full_name}?</h3>
+            <p className="text-sm text-slate-500">
+              Người dùng {deleteTarget.phone} sẽ bị đăng xuất, tàu ngừng hoạt động và mẻ đang bán rời khỏi chợ.
+              Đơn hàng cũ vẫn giữ. Khôi phục được tài khoản, nhưng tàu và mẻ hàng phải bật lại bằng tay.
+            </p>
+            {deleteError && <p className="text-sm text-rose-600" role="alert">{deleteError}</p>}
+            <div className="flex justify-center gap-3 pt-2">
+              <button onClick={() => setDeleteTarget(null)} className="btn btn-secondary">Hủy</button>
+              <button onClick={confirmDelete} disabled={updatingId === deleteTarget.id} className="btn btn-destructive">Xóa tài khoản</button>
+            </div>
+          </div>
+        </div>
+      )}
 
     </div>
   );

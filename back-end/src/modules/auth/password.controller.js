@@ -21,7 +21,7 @@ const forgotPassword = async (req, res, next) => {
 
   try {
     // 1. Tìm user theo phone
-    const userResult = await pool.query('SELECT id, phone FROM users WHERE phone = $1', [phone]);
+    const userResult = await pool.query('SELECT id, phone FROM users WHERE phone = $1 AND deleted_at IS NULL', [phone]);
 
     // Nếu user không tồn tại → vẫn trả generic response (tránh account enumeration)
     if (userResult.rows.length === 0) {
@@ -88,7 +88,7 @@ const verifyResetOtp = async (req, res, next) => {
 
   try {
     // 1. Tìm user
-    const userResult = await pool.query('SELECT id FROM users WHERE phone = $1', [phone]);
+    const userResult = await pool.query('SELECT id FROM users WHERE phone = $1 AND deleted_at IS NULL', [phone]);
     if (userResult.rows.length === 0) {
       return res.status(400).json({
         status: 400,
@@ -216,7 +216,7 @@ const resetPassword = async (req, res, next) => {
 
     // 5. Cập nhật mật khẩu trong bảng users
     await pool.query(
-      'UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2',
+      'UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL',
       [password_hash, tokenRow.user_id]
     );
 

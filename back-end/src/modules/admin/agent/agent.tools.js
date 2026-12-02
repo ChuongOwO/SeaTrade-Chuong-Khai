@@ -135,11 +135,6 @@ const findOrder = async (orderId) => {
   return result.rows[0];
 };
 
-const findUser = async (userId) => {
-  const result = await pool.query('SELECT id, full_name, phone, role, status FROM users WHERE id = $1', [userId]);
-  return result.rows[0];
-};
-
 const findVessel = async (vesselId) => {
   const result = await pool.query('SELECT id, vessel_code, vessel_name, status FROM vessels WHERE id = $1', [vesselId]);
   return result.rows[0];
@@ -186,7 +181,7 @@ const updateUser = {
     assertUuid(user_id, 'Mã người dùng');
     if (user_id === admin.id) throw new Error('Không thể tự thay đổi vai trò hoặc trạng thái của chính mình');
     if (!role && !status) throw new Error('Cần đổi ít nhất vai trò hoặc trạng thái');
-    const user = await findUser(user_id);
+    const user = await adminService.findActiveUser(user_id);
     if (!user) throw new Error('Không tìm thấy người dùng');
     const changes = [
       role && `vai trò ${user.role} → ${role}`,
@@ -226,9 +221,64 @@ const updateVesselStatus = {
   }
 };
 
+const VESSEL_IN_USE_MESSAGE = 'Tàu đã có mẻ hàng hoặc chuyến giao nên không thể xóa. Có thể đề xuất chuyển trạng thái sang INACTIVE';
+
+const isVesselInUse = async (vesselId) => {
+  const result = await pool.query(
+    `SELECT EXISTS (SELECT 1 FROM seafood_batches WHERE vessel_id = $1)
+         OR EXISTS (SELECT 1 FROM deliveries WHERE seller_vessel_id = $1 OR buyer_vessel_id = $1) AS in_use`,
+    [vesselId]
+  );
+  return result.rows[0].in_use;
+};
+
+const deleteVessel = {
+  requiresConfirmation: true,
+  definition: {
+    name: 'delete_vessel',
+    description: 'Xóa hẳn 1 tàu cùng lịch sử GPS, KHÔNG khôi phục được. CẦN ADMIN XÁC NHẬN. Không xóa được tàu đã có mẻ hàng hoặc chuyến giao. Nhiều tàu thì gọi một lần cho mỗi tàu. Dùng id đầy đủ (UUID) lấy từ search_vessels; nếu kết quả tìm bị cắt (truncated) thì nói rõ với admin là chưa thấy hết.',
+    parametersJsonSchema: objectSchema({
+      vessel_id: { type: 'string', description: 'UUID đầy đủ của tàu' },
+      reason: { type: 'string', description: 'Lý do ngắn gọn bằng tiếng Việt' }
+    })
+  },
+  describe: async ({ vessel_id, reason }) => {
+    assertUuid(vessel_id, 'Mã tàu');
+    const vessel = await findVessel(vessel_id);
+    if (!vessel) throw new Error('Không tìm thấy tàu');
+    if (await isVesselInUse(vessel_id)) throw new Error(VESSEL_IN_USE_MESSAGE);
+    return `XÓA tàu ${vessel.vessel_name} (${vessel.vessel_code}) cùng lịch sử GPS, không khôi phục được. Lý do: ${reason}`;
+  },
+  run: async ({ vessel_id }) => {
+    // Kiểm tra lại vì tàu có thể vừa có mẻ hàng trong lúc chờ admin xác nhận
+    if (await isVesselInUse(vessel_id)) throw new Error(VESSEL_IN_USE_MESSAGE);
+    const deleted = await vesselService.deleteVessel(vessel_id, null);
+    if (!deleted) throw new Error('Không tìm thấy tàu');
+    return { done: true, vessel_id };
+  }
+};
+
+const deleteUser = {
+  requiresConfirmation: true,
+  definition: {
+    name: 'delete_user',
+    description: 'Xóa mềm 1 tài khoản: không đăng nhập được, tàu ngừng hoạt động, mẻ đang bán rời chợ, đơn cũ giữ nguyên; khôi phục được ở trang Người Dùng. CẦN ADMIN XÁC NHẬN. Không xóa được ADMIN, chính admin đang dùng, hoặc người còn đơn chưa hoàn tất. Dùng id đầy đủ (UUID) lấy từ search_users. Chỉ dùng khi admin nói rõ là XÓA; nếu admin nói khóa thì dùng update_user.',
+    parametersJsonSchema: objectSchema({
+      user_id: { type: 'string', description: 'UUID đầy đủ của người dùng' },
+      reason: { type: 'string', description: 'Lý do ngắn gọn bằng tiếng Việt' }
+    })
+  },
+  describe: async ({ user_id, reason }, admin) => {
+    assertUuid(user_id, 'Mã người dùng');
+    const user = await adminService.assertUserDeletable(user_id, admin.id);
+    return `XÓA tài khoản ${user.full_name} (${user.phone}): ngừng các tàu và gỡ mẻ đang bán, giữ lịch sử đơn. Lý do: ${reason}`;
+  },
+  run: async ({ user_id }, admin) => ({ done: true, user: await adminService.deleteUser(user_id, admin.id) })
+};
+
 const TOOLS = [
   getOverviewStats, searchOrders, searchVessels, searchUsers, searchMarket,
-  updateOrderStatus, updateUser, updateVesselStatus
+  updateOrderStatus, updateUser, updateVesselStatus, deleteVessel, deleteUser
 ];
 
 const TOOLS_BY_NAME = Object.fromEntries(TOOLS.map(tool => [tool.definition.name, tool]));

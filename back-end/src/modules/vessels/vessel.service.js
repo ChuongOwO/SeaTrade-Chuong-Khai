@@ -62,7 +62,7 @@ const getVesselByIdAndOwner = async (vessel_id, owner_id) => {
 };
 
 const findUserIdByPhone = async (phone) => {
-  const result = await pool.query('SELECT id FROM users WHERE phone = $1', [phone]);
+  const result = await pool.query('SELECT id FROM users WHERE phone = $1 AND deleted_at IS NULL', [phone]);
   return result.rows[0]?.id || null;
 };
 
