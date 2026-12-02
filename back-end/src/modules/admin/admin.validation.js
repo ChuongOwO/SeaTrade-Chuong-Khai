@@ -7,7 +7,7 @@ const USER_STATUSES = ['ACTIVE', 'INACTIVE', 'BANNED'];
 const listUsersQuerySchema = Joi.object({
   search: Joi.string().trim().max(100).allow(''),
   role: Joi.string().valid(...USER_ROLES),
-  status: Joi.string().valid(...USER_STATUSES)
+  status: Joi.string().valid(...USER_STATUSES, 'DELETED')
 });
 
 const updateUserSchema = Joi.object({
@@ -56,6 +56,13 @@ const validate = (schema, source = 'body') => (req, res, next) => {
   next();
 };
 
+const validateUserId = (req, res, next, id) => {
+  if (Joi.string().uuid().validate(id).error) {
+    return res.status(400).json({ status: 400, message: 'Mã người dùng không hợp lệ' });
+  }
+  next();
+};
+
 module.exports = {
-  listUsersQuerySchema, updateUserSchema, statsQuerySchema, agentChatSchema, agentConfirmSchema, validate
+  listUsersQuerySchema, updateUserSchema, statsQuerySchema, agentChatSchema, agentConfirmSchema, validate, validateUserId
 };
