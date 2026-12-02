@@ -28,8 +28,8 @@ const createOrderFromOffer = async (client, offer) => {
     throw httpError(409, 'Mẻ cá này đã được người khác mua hoặc đang được giữ chờ thanh toán');
   }
   if (batch.owner_id !== offer.seller_id) throw httpError(403, 'Người bán không phải chủ của mẻ cá này');
-  if (Number(offer.quantity_kg) > Number(batch.quantity_kg)) {
-    throw httpError(409, 'Khối lượng thỏa thuận vượt quá mẻ cá');
+  if (Number(offer.quantity_kg) !== Number(batch.quantity_kg)) {
+    throw httpError(409, 'Khối lượng thỏa thuận không khớp mẻ cá (chỉ bán cả mẻ). Hãy gửi đề xuất mới');
   }
 
   const totalAmount = parseFloat(offer.quantity_kg) * parseFloat(offer.price_per_kg);
