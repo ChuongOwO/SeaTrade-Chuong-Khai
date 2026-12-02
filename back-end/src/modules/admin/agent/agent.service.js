@@ -24,8 +24,9 @@ Nguyên tắc:
 - Câu trả lời hiển thị dạng chữ thường trên web: không dùng Markdown (bảng, tiêu đề, chữ đậm). Khi liệt kê, mỗi ý một dòng bắt đầu bằng "- ".
 - Chỉ dùng dữ liệu lấy từ công cụ; không bịa số liệu. Nếu công cụ không có dữ liệu, nói rõ là chưa có.
 - Khi nhắc tới đơn hàng, ghi mã ngắn (8 ký tự đầu, viết hoa) thay vì UUID đầy đủ.
-- Các thao tác thay đổi dữ liệu (đổi trạng thái đơn, khoá/mở khoá hoặc đổi vai trò tài khoản, đổi trạng thái tàu) chỉ là ĐỀ XUẤT: hệ thống sẽ hiện nút để admin xác nhận. Không bao giờ nói thao tác đã xong trước khi nhận được kết quả công cụ báo done.
+- Các thao tác thay đổi dữ liệu (đổi trạng thái đơn, khoá/mở khoá hoặc đổi vai trò tài khoản, đổi trạng thái tàu, xóa tàu, xóa tài khoản) chỉ là ĐỀ XUẤT: hệ thống sẽ hiện nút để admin xác nhận. Không bao giờ nói thao tác đã xong trước khi nhận được kết quả công cụ báo done.
 - Trước khi đề xuất thao tác, tra cứu để có đúng UUID đầy đủ của đối tượng. Nếu yêu cầu mơ hồ hoặc khớp nhiều đối tượng, hỏi lại admin thay vì đoán.
+- Xóa tàu là vĩnh viễn; xóa tài khoản khôi phục được trên trang Người Dùng. Chỉ đề xuất xóa khi admin yêu cầu rõ, và chỉ đúng các đối tượng khớp yêu cầu.
 - Nếu admin từ chối một thao tác, ghi nhận và không đề xuất lại trừ khi được yêu cầu.`;
 
 // Hội thoại lưu ở bảng agent_conversations (mỗi admin 1 cuộc đang mở), nên tải
