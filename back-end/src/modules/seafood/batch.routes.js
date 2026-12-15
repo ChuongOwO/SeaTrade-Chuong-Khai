@@ -50,6 +50,7 @@ router.use(authMiddleware);
  *               species_id:
  *                 type: string
  *                 format: uuid
+ *               species_detail_name: { type: string, maxLength: 150, nullable: true }
  *               quantity_kg:
  *                 type: number
  *               estimated_quantity_kg:
@@ -138,6 +139,7 @@ router.post('/', validate(createBatchSchema), batchController.createBatch);
  *               image: { type: string, format: binary }
  *               vessel_id: { type: string, format: uuid }
  *               species_id: { type: string, format: uuid }
+ *               species_detail_name: { type: string, maxLength: 150 }
  *               quantity_kg: { type: number }
  *               price_per_kg: { type: number }
  *               quality_level: { type: string, enum: [PREMIUM, GOOD, NORMAL, LOW] }
@@ -219,6 +221,7 @@ router.get('/:id', batchController.getBatchById);
  *               species_id:
  *                 type: string
  *                 format: uuid
+ *               species_detail_name: { type: string, maxLength: 150, nullable: true }
  *               quantity_kg:
  *                 type: number
  *               estimated_quantity_kg:

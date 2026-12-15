@@ -20,6 +20,8 @@ const QUALITY_LABELS = {
   LOW: '⚪ Loại 4 (Kém)',
 };
 
+const getSpeciesName = (item) => item.species_detail_name?.trim() || item.species?.name_vi || 'Hải sản';
+
 export default function MarketScreen({ navigation }) {
   const [userRole, setUserRole] = useState(null);
   const [userId, setUserId] = useState(null);
@@ -77,7 +79,7 @@ export default function MarketScreen({ navigation }) {
   };
 
   const handleDealPress = async (item) => {
-    const speciesName = item.species?.name_vi || 'Hải sản';
+    const speciesName = getSpeciesName(item);
     const ownerPhone = item.owner_phone;
     const ownerName = item.owner_name || 'Chủ tàu';
     
@@ -118,7 +120,7 @@ export default function MarketScreen({ navigation }) {
 
   // Mua ngay CẢ MẺ theo giá niêm yết -> back-end giữ mẻ cá ~15 phút -> mở VNPay
   const handleBuyNow = (item) => {
-    const speciesName = item.species?.name_vi || 'Hải sản';
+    const speciesName = getSpeciesName(item);
     const total = Math.round(Number(item.quantity_kg) * Number(item.price_per_kg));
     Alert.alert(
       'Mua ngay cả mẻ',
@@ -162,7 +164,7 @@ export default function MarketScreen({ navigation }) {
   const handleDeleteBatch = (item) => {
     Alert.alert(
       'Xác nhận xóa',
-      `Bạn có chắc muốn gỡ mẻ "${item.species?.name_vi}" (${item.quantity_kg} kg) khỏi chợ?`,
+      `Bạn có chắc muốn gỡ mẻ "${getSpeciesName(item)}" (${item.quantity_kg} kg) khỏi chợ?`,
       [
         { text: 'Hủy', style: 'cancel' },
         { text: 'Xóa', style: 'destructive', onPress: async () => {
@@ -188,7 +190,8 @@ export default function MarketScreen({ navigation }) {
   };
 
   const renderItem = ({ item }) => {
-    const speciesName = item.species?.name_vi || 'Không rõ loài';
+    const speciesName = getSpeciesName(item);
+    const groupName = item.species?.name_vi;
     const vesselName = item.vessel?.vessel_name || 'Không rõ tàu';
     const vesselCode = item.vessel?.vessel_code || '';
     const qualityLabel = QUALITY_LABELS[item.quality_level] || item.quality_level;
@@ -210,6 +213,9 @@ export default function MarketScreen({ navigation }) {
             <Text style={styles.species}>{speciesName}</Text>
             {isMyBatch && <Text style={styles.myBadge}>Của bạn</Text>}
           </View>
+          {groupName && speciesName.toLowerCase() !== groupName.toLowerCase() && (
+            <Text style={styles.vessel}>Nhóm: {groupName}</Text>
+          )}
           <Text style={styles.vessel}>🚢 {vesselName} ({vesselCode})</Text>
           <Text style={styles.grade}>{qualityLabel}</Text>
           <Text style={styles.quantity}>📦 {item.quantity_kg} kg</Text>
@@ -380,6 +386,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   species: {
+    flexShrink: 1,
     fontSize: 16,
     fontWeight: 'bold',
     color: colors.textPrimary,

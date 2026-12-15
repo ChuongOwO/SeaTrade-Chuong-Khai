@@ -109,7 +109,8 @@ const getOrdersByUser = async (userId) => {
          'quantity_kg', oi.quantity_kg,
          'price_per_kg', oi.price_per_kg,
          'subtotal', oi.subtotal,
-         'species_name', s.name_vi,
+         'species_name', COALESCE(b.species_detail_name, s.name_vi),
+         'species_group', s.name_vi,
          'vessel_code', v.vessel_code,
          'vessel_name', v.vessel_name
        )) AS items
@@ -148,7 +149,8 @@ const createBuyNowOrder = async (batchId, buyerId) => {
 
     // Khoá mẻ cá: 2 người bấm Mua ngay cùng lúc thì chỉ 1 người được.
     const batchRes = await client.query(
-      `SELECT b.id, b.status, b.quantity_kg, v.owner_id, s.name_vi AS species_name
+      `SELECT b.id, b.status, b.quantity_kg, v.owner_id,
+              COALESCE(b.species_detail_name, s.name_vi) AS species_name
        FROM seafood_batches b
        JOIN vessels v ON v.id = b.vessel_id
        JOIN seafood_species s ON s.id = b.species_id

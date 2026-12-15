@@ -160,7 +160,7 @@ const getOfferById = async (offerId) => {
        UNION ALL
        SELECT p.id, p.parent_offer_id, c.depth + 1 FROM offers p JOIN chain c ON p.id = c.parent_offer_id
      )
-     SELECT o.*, s.name_vi AS species_name,
+     SELECT o.*, COALESCE(b.species_detail_name, s.name_vi) AS species_name,
             CASE WHEN (SELECT MAX(depth) FROM chain) % 2 = 0 THEN o.buyer_id ELSE o.seller_id END AS proposer_id
      FROM offers o
      JOIN seafood_listings l ON o.listing_id = l.id
@@ -177,7 +177,7 @@ const getOfferById = async (offerId) => {
  */
 const getOffersByConversation = async (conversationId) => {
   const result = await pool.query(
-    `SELECT o.*, s.name_vi AS species_name
+    `SELECT o.*, COALESCE(b.species_detail_name, s.name_vi) AS species_name
      FROM offers o
      JOIN seafood_listings l ON o.listing_id = l.id
      JOIN seafood_batches b ON l.batch_id = b.id
