@@ -14,7 +14,7 @@ const findOrCreateListingForBatch = async (batchId, sellerId) => {
 
   // Lấy thông tin batch + species để tạo listing
   const batchResult = await pool.query(
-    `SELECT b.*, s.name_vi FROM seafood_batches b
+    `SELECT b.*, COALESCE(b.species_detail_name, s.name_vi) AS name_vi FROM seafood_batches b
      JOIN seafood_species s ON b.species_id = s.id
      WHERE b.id = $1`,
     [batchId]
@@ -39,7 +39,7 @@ const findOrCreateListingForBatch = async (batchId, sellerId) => {
 
 const getListingById = async (listingId) => {
   const result = await pool.query(
-    `SELECT l.*, s.name_vi AS species_name, s.name_en AS species_name_en,
+    `SELECT l.*, COALESCE(b.species_detail_name, s.name_vi) AS species_name, s.name_en AS species_name_en,
             b.quantity_kg AS batch_quantity_kg, b.quality_level
      FROM seafood_listings l
      JOIN seafood_batches b ON l.batch_id = b.id

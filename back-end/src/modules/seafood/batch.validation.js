@@ -2,10 +2,12 @@ const Joi = require('joi');
 
 const qualityLevels = ['PREMIUM', 'GOOD', 'NORMAL', 'LOW'];
 const batchStatuses = ['AVAILABLE', 'RESERVED', 'SOLD', 'EXPIRED'];
+const speciesDetailName = Joi.string().trim().max(150).allow(null, '');
 
 const createBatchSchema = Joi.object({
   vessel_id: Joi.string().uuid().required(),
   species_id: Joi.string().uuid().required(),
+  species_detail_name: speciesDetailName,
   quantity_kg: Joi.number().positive().required(),
   estimated_quantity_kg: Joi.number().positive().allow(null),
   catch_time: Joi.date().iso().allow(null),
@@ -25,6 +27,7 @@ const createBatchSchema = Joi.object({
 
 const updateBatchSchema = Joi.object({
   species_id: Joi.string().uuid(),
+  species_detail_name: speciesDetailName,
   quantity_kg: Joi.number().positive(),
   estimated_quantity_kg: Joi.number().positive().allow(null),
   catch_time: Joi.date().iso().allow(null),
@@ -48,6 +51,7 @@ const updateBatchSchema = Joi.object({
 const publishFromScanSchema = Joi.object({
   vessel_id: Joi.string().uuid().required(),
   species_id: Joi.string().uuid().required(),
+  species_detail_name: speciesDetailName,
   quantity_kg: Joi.number().positive().required().messages({
     'any.required': 'Vui lòng nhập số lượng (kg)',
     'number.positive': 'Số lượng (kg) phải lớn hơn 0'
@@ -67,13 +71,16 @@ const publishFromScanSchema = Joi.object({
 });
 
 const validate = (schema) => (req, res, next) => {
-  const { error } = schema.validate(req.body, { abortEarly: false });
+  const { error, value } = schema.validate(req.body, { abortEarly: false });
   if (error) {
     return res.status(400).json({
       status: 400,
       message: 'Dữ liệu không hợp lệ',
       error: error.details.map(err => err.message || err.context.message)
     });
+  }
+  if (value?.species_detail_name !== undefined) {
+    req.body.species_detail_name = value.species_detail_name || null;
   }
   next();
 };

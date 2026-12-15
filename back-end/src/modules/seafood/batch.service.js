@@ -35,7 +35,8 @@ const createBatch = async (batchData, db = pool) => {
   // Xây mảng values và đánh số $1, $2, ... tuần tự, không bỏ gap
   const columns = [
     'vessel_id', 'species_id', 'quantity_kg', 'estimated_quantity_kg', 'catch_time',
-    'catch_location', 'quality_level', 'freshness_score', 'size_min_cm', 'size_max_cm', 'status'
+    'catch_location', 'quality_level', 'freshness_score', 'size_min_cm', 'size_max_cm', 'status',
+    'species_detail_name'
   ];
 
   const values = [];
@@ -92,10 +93,13 @@ const createBatch = async (batchData, db = pool) => {
   values.push(status || 'AVAILABLE');
   placeholders.push(`$${values.length}`);
 
+  values.push(batchData.species_detail_name?.trim() || null);
+  placeholders.push(`$${values.length}`);
+
   const insertQuery = `
     INSERT INTO seafood_batches (${columns.join(', ')})
     VALUES (${placeholders.join(', ')})
-    RETURNING id, vessel_id, species_id, quantity_kg, status
+    RETURNING id, vessel_id, species_id, species_detail_name, quantity_kg, status
   `;
 
   const result = await db.query(insertQuery, values);
@@ -116,6 +120,7 @@ const publishBatchFromScan = async (data) => {
     const batch = await createBatch({
       vessel_id: data.vessel_id,
       species_id: data.species_id,
+      species_detail_name: data.species_detail_name,
       quantity_kg: data.quantity_kg,
       quality_level: data.quality_level || null,
       latitude: data.latitude ?? null,
@@ -144,8 +149,9 @@ const publishBatchFromScan = async (data) => {
       );
     }
 
-    const species = await client.query('SELECT name_vi FROM seafood_species WHERE id = $1', [data.species_id]);
-    const speciesName = species.rows[0].name_vi;
+    const speciesName = batch.species_detail_name || (
+      await client.query('SELECT name_vi FROM seafood_species WHERE id = $1', [batch.species_id])
+    ).rows[0].name_vi;
     const listing = await client.query(
       `INSERT INTO seafood_listings
          (batch_id, seller_id, title, description, price_per_kg, quantity_available, status, published_at)
@@ -170,7 +176,7 @@ const publishBatchFromScan = async (data) => {
 const getBatchesByOwner = async (owner_id, filters = {}) => {
   let query = `
     SELECT 
-      b.id, b.quantity_kg, b.estimated_quantity_kg, b.catch_time, b.quality_level, 
+      b.id, b.species_detail_name, b.quantity_kg, b.estimated_quantity_kg, b.catch_time, b.quality_level,
       b.freshness_score, b.size_min_cm, b.size_max_cm, b.status, b.created_at, b.updated_at,
       ST_Y(b.catch_location::geometry) AS latitude,
       ST_X(b.catch_location::geometry) AS longitude,
@@ -213,7 +219,7 @@ const getBatchesByOwner = async (owner_id, filters = {}) => {
 const getBatchByIdAndOwner = async (batch_id, owner_id) => {
   const query = `
     SELECT 
-      b.id, b.quantity_kg, b.estimated_quantity_kg, b.catch_time, b.quality_level, 
+      b.id, b.species_detail_name, b.quantity_kg, b.estimated_quantity_kg, b.catch_time, b.quality_level,
       b.freshness_score, b.size_min_cm, b.size_max_cm, b.status, b.created_at, b.updated_at,
       ST_Y(b.catch_location::geometry) AS latitude,
       ST_X(b.catch_location::geometry) AS longitude,
@@ -237,6 +243,10 @@ const updateBatch = async (batch_id, updateData) => {
 
   for (const [key, value] of Object.entries(updateData)) {
     if (key === 'latitude' || key === 'longitude') continue;
+    if (key === 'species_id' && updateData.species_detail_name === undefined) {
+      // Chỉ xoá tên cũ khi nhóm thực sự thay đổi.
+      updateQuery += `species_detail_name = CASE WHEN species_id = $${index} THEN species_detail_name END, `;
+    }
     updateQuery += `${key} = $${index}, `;
     values.push(value);
     index++;
@@ -254,6 +264,24 @@ const updateBatch = async (batch_id, updateData) => {
 
   updateQuery += `updated_at = NOW() WHERE id = $${index} RETURNING id`;
   values.push(batch_id);
+
+  if (updateData.species_id || updateData.species_detail_name !== undefined) {
+    updateQuery = `
+      WITH changed AS (
+        ${updateQuery}, species_id, species_detail_name, quantity_kg
+      ), renamed AS (
+        UPDATE seafood_listings l
+        SET title = COALESCE(b.species_detail_name, s.name_vi) || ' - ' || b.quantity_kg || 'kg',
+            description = 'Mẻ ' || COALESCE(b.species_detail_name, s.name_vi) || ' đang bán trên chợ'
+        FROM changed b
+        JOIN seafood_species s ON s.id = b.species_id
+        JOIN seafood_batches old_batch ON old_batch.id = b.id
+        WHERE l.batch_id = b.id AND l.status = 'PUBLISHED'
+          AND (old_batch.species_id, old_batch.species_detail_name)
+              IS DISTINCT FROM (b.species_id, b.species_detail_name)
+      )
+      SELECT id FROM changed`;
+  }
 
   const result = await pool.query(updateQuery, values);
   return result.rows[0];
@@ -284,7 +312,7 @@ const deleteBatch = async (batch_id) => {
 const getMarketBatches = async () => {
   const query = `
     SELECT 
-      b.id, b.quantity_kg, b.quality_level, b.status, b.created_at,
+      b.id, b.species_detail_name, b.quantity_kg, b.quality_level, b.status, b.created_at,
       b.catch_time, b.freshness_score,
       ST_Y(b.catch_location::geometry) AS catch_lat,
       ST_X(b.catch_location::geometry) AS catch_lng,

@@ -33,6 +33,7 @@ const EXCLUDED_ORDER_STATUSES = ['CANCELLED', 'REJECTED'];
 const formatVnd = (value) => Number(value).toLocaleString('vi-VN');
 const formatDateTime = (value) => (value ? new Date(value).toLocaleString('vi-VN') : '—');
 const batchValue = (batch) => (batch.price_per_kg ? Number(batch.quantity_kg) * Number(batch.price_per_kg) : 0);
+const batchName = (batch) => batch.species_detail_name || batch.species?.name_vi;
 
 // Giá chốt trung bình theo loài, tính từ các dòng hàng của đơn đã chốt thật
 function buildPriceIndex(orders) {
@@ -42,11 +43,12 @@ function buildPriceIndex(orders) {
     .flatMap(order => order.items || [])
     .filter(item => item.species_name && item.price_per_kg)
     .forEach(item => {
-      const entry = bySpecies[item.species_name] || { species: item.species_name, totalKg: 0, totalValue: 0, deals: 0 };
+      const species = item.species_group || item.species_name;
+      const entry = bySpecies[species] || { species, totalKg: 0, totalValue: 0, deals: 0 };
       entry.totalKg += Number(item.quantity_kg);
       entry.totalValue += Number(item.quantity_kg) * Number(item.price_per_kg);
       entry.deals += 1;
-      bySpecies[item.species_name] = entry;
+      bySpecies[species] = entry;
     });
 
   return Object.values(bySpecies)
@@ -122,7 +124,7 @@ export default function AdminDashboard() {
 
   const filteredBatches = batches.filter(batch => {
     const term = searchTerm.toLowerCase();
-    const matchesSearch = [batch.species?.name_vi, batch.vessel?.vessel_code, batch.vessel?.vessel_name, batch.owner_name]
+    const matchesSearch = [batch.species_detail_name, batch.species?.name_vi, batch.vessel?.vessel_code, batch.vessel?.vessel_name, batch.owner_name]
       .some(field => (field || '').toLowerCase().includes(term));
     const matchesSpecies = selectedSpecies === 'ALL' || batch.species?.name_vi === selectedSpecies;
     return matchesSearch && matchesSpecies;
@@ -147,7 +149,7 @@ export default function AdminDashboard() {
           {batch.image_url ? (
             <img
               src={`${API_BASE_URL}${batch.image_url}`}
-              alt={batch.species?.name_vi}
+              alt={batchName(batch)}
               className="w-11 h-11 rounded-xl object-cover border border-slate-200 shrink-0"
             />
           ) : (
@@ -156,7 +158,7 @@ export default function AdminDashboard() {
             </span>
           )}
           <div className="min-w-0">
-            <h4 className="font-bold text-slate-900 text-sm">{batch.species?.name_vi}</h4>
+            <h4 className="font-bold text-slate-900 text-sm">{batchName(batch)}</h4>
             <div className="text-xs text-slate-500">{formatDateTime(batch.created_at)}</div>
           </div>
         </div>
@@ -372,7 +374,7 @@ export default function AdminDashboard() {
             <div>
               <span className="text-xs text-slate-500 font-mono">Mã mẻ cá: #{selectedBatch.id.slice(0, 8)}</span>
               <h3 className="text-xl font-bold text-slate-900 mt-1">
-                {selectedBatch.species?.name_vi} — {selectedBatch.vessel?.vessel_code}
+                {batchName(selectedBatch)} — {selectedBatch.vessel?.vessel_code}
               </h3>
             </div>
 

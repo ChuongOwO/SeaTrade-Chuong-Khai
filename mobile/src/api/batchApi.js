@@ -9,7 +9,7 @@ const UPLOAD_TYPE_MULTIPART = 1;
 // Đăng bán mẻ hải sản ngay từ ảnh vừa quét AI
 // (back-end: POST /api/seafood/batches/from-scan — 1 transaction tạo mẻ cá,
 // lưu ảnh, lưu kết quả AI và tin đăng bán có giá).
-// fields: { vessel_id, species_id, quantity_kg, price_per_kg, quality_level,
+// fields: { vessel_id, species_id, species_detail_name, quantity_kg, price_per_kg, quality_level,
 //           latitude, longitude, ai_model_version, ai_confidence, ai_x1..ai_y2 }
 export async function publishBatchFromScan(photoUri, fields) {
   const token = await AsyncStorage.getItem('userToken');

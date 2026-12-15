@@ -30,12 +30,14 @@ export default function CreateBatchScreen({ navigation, route }) {
 
   // Form State
   const [selectedSpecies, setSelectedSpecies] = useState(null);
+  const [speciesDetailName, setSpeciesDetailName] = useState(detection?.label_vi?.trim() || '');
   const [quantity, setQuantity] = useState('');
   const [qualityLevel, setQualityLevel] = useState('GOOD');
   const [price, setPrice] = useState(
     detection?.estimated_price_per_kg ? String(detection.estimated_price_per_kg) : ''
   );
-  const [isSpeciesFromAi, setIsSpeciesFromAi] = useState(false);
+  const isSpeciesFromAi = selectedSpecies &&
+    normalizeName(selectedSpecies.name_vi) === normalizeName(detection?.species_group);
   
   // Modals
   const [showSpeciesModal, setShowSpeciesModal] = useState(false);
@@ -87,7 +89,6 @@ export default function CreateBatchScreen({ navigation, route }) {
               (s) => normalizeName(s.name_vi) === normalizeName(detection?.species_group)
             );
             setSelectedSpecies(aiSpecies || null);
-            setIsSpeciesFromAi(Boolean(aiSpecies));
           } else if (speciesData.metadata.length > 0) {
             setSelectedSpecies(speciesData.metadata[0]);
           }
@@ -102,9 +103,17 @@ export default function CreateBatchScreen({ navigation, route }) {
     initData();
   }, []);
 
+  const selectSpecies = (species) => {
+    if (selectedSpecies && selectedSpecies.id !== species.id) {
+      setSpeciesDetailName('');
+    }
+    setSelectedSpecies(species);
+    setShowSpeciesModal(false);
+  };
+
   const handleSubmit = async () => {
     if (!selectedSpecies) {
-      Alert.alert('Lỗi', 'Vui lòng chọn loại hải sản.');
+      Alert.alert('Lỗi', 'Vui lòng chọn nhóm hải sản.');
       return;
     }
     if (!quantity || isNaN(quantity) || Number(quantity) <= 0) {
@@ -124,6 +133,7 @@ export default function CreateBatchScreen({ navigation, route }) {
       const payload = {
         vessel_id: vesselId,
         species_id: selectedSpecies.id,
+        species_detail_name: speciesDetailName.trim() || null,
         quantity_kg: Number(quantity),
         quality_level: qualityLevel,
         status: 'AVAILABLE'
@@ -171,6 +181,7 @@ export default function CreateBatchScreen({ navigation, route }) {
       await publishBatchFromScan(scan.photoUri, {
         vessel_id: vesselId,
         species_id: selectedSpecies.id,
+        species_detail_name: speciesDetailName.trim(),
         quantity_kg: Number(quantity),
         price_per_kg: Number(price),
         quality_level: qualityLevel,
@@ -185,7 +196,7 @@ export default function CreateBatchScreen({ navigation, route }) {
       });
       Alert.alert(
         'Đã Đăng Lên Chợ',
-        `${selectedSpecies.name_vi} ${quantity} kg — ${Number(price).toLocaleString('vi-VN')} đ/kg đã hiển thị trên Chợ hải sản.`,
+        `${speciesDetailName.trim() || selectedSpecies.name_vi} ${quantity} kg — ${Number(price).toLocaleString('vi-VN')} đ/kg đã hiển thị trên Chợ hải sản.`,
         [{ text: 'Xem Chợ', onPress: () => navigation.navigate('MainTabs', { screen: 'Market' }) }]
       );
     } catch (e) {
@@ -237,12 +248,12 @@ export default function CreateBatchScreen({ navigation, route }) {
             </View>
           )}
 
-          {scan && (scan.needsReview || !isSpeciesFromAi) && (
+          {scan && (!selectedSpecies || (scan.needsReview && isSpeciesFromAi)) && (
             <View style={[styles.hintBox, { borderColor: colors.warningAccent || '#f59e0b' }]}>
               <Ionicons name="information-circle-outline" size={18} color={colors.warningAccent || '#f59e0b'} />
               <Text style={[styles.hintText, { color: colors.textPrimary }]}>
-                {!isSpeciesFromAi
-                  ? `"${detection?.label_vi}" chưa có trong danh mục loài — vui lòng chọn loài phù hợp.`
+                {!selectedSpecies
+                  ? `Vui lòng chọn nhóm hải sản phù hợp với "${detection?.label_vi}".`
                   : 'AI chưa chắc chắn về kết quả — hãy kiểm tra lại loài trước khi đăng.'}
               </Text>
             </View>
@@ -251,18 +262,32 @@ export default function CreateBatchScreen({ navigation, route }) {
           <View style={[styles.formContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
             
             {/* Chọn Loại Hải Sản */}
-            <Text style={[styles.label, { color: colors.textPrimary }]}>Loài hải sản (Bắt buộc)</Text>
+            <Text style={[styles.label, { color: colors.textPrimary }]}>Nhóm hải sản (bắt buộc)</Text>
             <TouchableOpacity 
               style={[styles.inputGroup, { backgroundColor: isDarkMode ? '#1e293b' : '#f1f5f9' }]}
               onPress={() => setShowSpeciesModal(true)}
             >
               <Ionicons name="fish-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
               <Text style={[styles.inputText, { color: selectedSpecies ? colors.textPrimary : colors.textMuted }]}>
-                {selectedSpecies ? selectedSpecies.name_vi : 'Chọn loài hải sản...'}
+                {selectedSpecies ? selectedSpecies.name_vi : 'Chọn nhóm hải sản...'}
                 {isSpeciesFromAi && <Text style={{ color: colors.primary, fontSize: 13 }}>  ✓ AI nhận diện</Text>}
               </Text>
               <Ionicons name="chevron-down" size={20} color={colors.textMuted} />
             </TouchableOpacity>
+
+            <Text style={[styles.label, { color: colors.textPrimary }]}>Tên hải sản (tùy chọn)</Text>
+            <View style={[styles.inputGroup, { backgroundColor: isDarkMode ? '#1e293b' : '#f1f5f9' }]}>
+              <Ionicons name="create-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
+              <TextInput
+                style={[styles.input, { color: colors.textPrimary }]}
+                accessibilityLabel="Tên hải sản"
+                placeholder={selectedSpecies?.name_vi || 'Ví dụ: Cá Ngừ Bông'}
+                placeholderTextColor={colors.textMuted}
+                value={speciesDetailName}
+                onChangeText={setSpeciesDetailName}
+                maxLength={150}
+              />
+            </View>
 
             {/* Nhập số lượng */}
             <Text style={[styles.label, { color: colors.textPrimary }]}>Số lượng (Kg)</Text>
@@ -330,13 +355,13 @@ export default function CreateBatchScreen({ navigation, route }) {
       <Modal visible={showSpeciesModal} animationType="slide" transparent={true}>
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { backgroundColor: colors.card }]}>
-            <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Chọn Loài Hải Sản</Text>
+            <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Chọn nhóm hải sản</Text>
             <ScrollView style={{ maxHeight: 400 }}>
               {speciesList.map((species) => (
                 <TouchableOpacity 
                   key={species.id} 
                   style={[styles.modalItem, { borderBottomColor: colors.border }]}
-                  onPress={() => { setSelectedSpecies(species); setShowSpeciesModal(false); }}
+                  onPress={() => selectSpecies(species)}
                 >
                   <Text style={[styles.modalItemText, { color: colors.textPrimary }]}>{species.name_vi}</Text>
                 </TouchableOpacity>
@@ -410,6 +435,7 @@ const styles = StyleSheet.create({
   aiBadge: {
     position: 'absolute',
     left: 12,
+    maxWidth: '92%',
     bottom: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -420,7 +446,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   aiBadgeWarning: { backgroundColor: 'rgba(217, 119, 6, 0.92)' },
-  aiBadgeText: { color: '#fff', fontSize: 13, fontWeight: 'bold' },
+  aiBadgeText: { flexShrink: 1, color: '#fff', fontSize: 13, fontWeight: 'bold' },
   hintBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
