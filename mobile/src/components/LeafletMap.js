@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
+import React, { useRef, useEffect, useMemo, forwardRef, useImperativeHandle } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { MAP_BASE_LAYERS, MAP_SEAMARK_OVERLAY } from '../config/mapTiles';
@@ -8,7 +8,7 @@ import { MAP_BASE_LAYERS, MAP_SEAMARK_OVERLAY } from '../config/mapTiles';
  *
  * Props:
  *  - initialRegion: { latitude, longitude, latitudeDelta, longitudeDelta }
- *  - markers: [{ id, lat, lng, type: 'me'|'fisherman'|'trader'|'virtual', title }]
+ *  - markers: [{ id, lat, lng, type: 'me'|'fisherman'|'trader'|'virtual'|'demo', title }]
  *  - polyline: [{ latitude, longitude }]
  *  - onPress: () => void
  *  - style: ViewStyle
@@ -21,34 +21,34 @@ const LeafletMap = forwardRef(function LeafletMap(
   ref
 ) {
   const webviewRef = useRef(null);
+  const pendingView = useRef(null);
+  const ready = useRef(false);
 
   useImperativeHandle(ref, () => ({
     animateToRegion({ latitude, longitude, latitudeDelta }) {
       const zoom = latDeltaToZoom(latitudeDelta);
-      webviewRef.current?.injectJavaScript(
-        `window._map && window._map.setView([${latitude}, ${longitude}], ${zoom}); true;`
-      );
+      const script = `window._map.setView(${JSON.stringify([latitude, longitude])}, ${zoom}); true;`;
+      if (ready.current) webviewRef.current?.injectJavaScript(script);
+      else pendingView.current = script;
     },
   }));
 
+  const updateScript = `window._updateMap(${JSON.stringify(markers)}, ${JSON.stringify(polyline)}); true;`;
   useEffect(() => {
-    const markersJson = JSON.stringify(markers);
-    const polylineJson = polyline ? JSON.stringify(polyline) : 'null';
-    webviewRef.current?.injectJavaScript(`
-      if (window._updateMap) window._updateMap(${markersJson}, ${polylineJson});
-      true;
-    `);
-  }, [markers, polyline]);
+    if (ready.current) webviewRef.current?.injectJavaScript(updateScript);
+  }, [updateScript]);
 
   const lat = initialRegion?.latitude ?? 10.324;
   const lng = initialRegion?.longitude ?? 107.124;
   const zoom = latDeltaToZoom(initialRegion?.latitudeDelta ?? 0.1);
+  const source = useMemo(() => ({ html: buildHtml(lat, lng, zoom) }), [lat, lng, zoom]);
 
   return (
     <View style={[styles.container, style]}>
       <WebView
         ref={webviewRef}
-        source={{ html: buildHtml(lat, lng, zoom) }}
+        source={source}
+        onLoadStart={() => { ready.current = false; }}
         style={styles.webview}
         originWhitelist={['*']}
         javaScriptEnabled
@@ -61,6 +61,12 @@ const LeafletMap = forwardRef(function LeafletMap(
         }}
         onMessage={(e) => {
           const msg = e.nativeEvent.data;
+          if (msg === 'MAP_READY') {
+            ready.current = true;
+            if (pendingView.current) webviewRef.current?.injectJavaScript(pendingView.current);
+            pendingView.current = null;
+            webviewRef.current?.injectJavaScript(updateScript);
+          }
           if (msg === 'MAP_PRESS' && onPress) onPress();
           if (msg.startsWith('MARKER_') && onMarkerPress) {
             onMarkerPress(msg.replace('MARKER_', ''));
@@ -94,12 +100,14 @@ function buildHtml(lat, lng, zoom) {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
   html, body, #map { width:100%; height:100%; margin:0; padding:0; overflow:hidden; }
+  .map-pin { display:grid; place-items:center; }
   .dot { width:18px; height:18px; border-radius:50%; border:3px solid #fff;
-         box-shadow:0 2px 6px rgba(0,0,0,0.45); box-sizing:border-box; }
-  .dot-me        { background:#0ea5e9; }
-  .dot-fisherman { background:#0ea5e9; }
-  .dot-trader    { background:#f59e0b; }
-  .dot-virtual   { background:#e11d48; }
+         box-shadow:0 2px 6px #16344966; box-sizing:border-box; }
+  .dot-me { width:20px; height:20px; background:#0369a1; box-shadow:0 0 0 5px #0284c730,0 1px 5px #12456966; }
+  .dot-demo { background:#0ea5e9; }
+  .dot-fisherman { background:#059669; }
+  .dot-trader { background:#c25a06; }
+  .dot-virtual { background:#e11d48; width:22px; height:22px; }
   .leaflet-control-attribution { font-size:10px; pointer-events:none; }
   .leaflet-control-layers { font-size:13px; }
 </style>
@@ -130,39 +138,78 @@ map.on('click', function() {
   if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('MAP_PRESS');
 });
 
-var _markers = {};
+var _markers = new Map();
+var _positions = [];
+var _links = L.layerGroup().addTo(map);
 var _polyline = null;
 
 function makeIcon(type) {
   return L.divIcon({
-    className: 'dot dot-' + (type || 'me'),
-    iconSize: [18, 18],
-    iconAnchor: [9, 9],
+    className: 'map-pin',
+    html: '<div class="dot dot-' + type + '"></div>',
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
   });
 }
 
-window._updateMap = function(markersArr, polylineArr) {
-  var ids = {};
-  (markersArr || []).forEach(function(m) {
-    ids[m.id] = true;
-    if (_markers[m.id]) {
-      _markers[m.id].setLatLng([m.lat, m.lng]);
-    } else {
-      var mk = L.marker([m.lat, m.lng], { icon: makeIcon(m.type) }).addTo(map);
-      if (m.title) mk.bindTooltip(m.title, { permanent: false });
-      // Click marker → gửi ID về React Native (chỉ với tàu khác, không phải vị trí của mình)
-      if (m.id !== 'me') {
-        mk.on('click', function(e) {
-          L.DomEvent.stopPropagation(e);
+// Tách biểu tượng theo pixel. Đường nét đứt nối về tọa độ gốc, không đổi dữ liệu GPS.
+function renderMarkers() {
+  var used = [];
+  _links.clearLayers();
+  _positions.forEach(function(m) {
+    var origin = L.latLng(m.lat, m.lng);
+    var anchor = map.latLngToLayerPoint(origin);
+    var point = anchor;
+    var attempt = 0;
+    while (used.some(function(p) { return p.distanceTo(point) < 21; })) {
+      var angle = Math.PI * ((1 + attempt % 6) / 3);
+      var radius = 31 * (1 + Math.floor(attempt / 6));
+      point = anchor.add([Math.cos(angle) * radius, Math.sin(angle) * radius]).round();
+      attempt++;
+    }
+    used.push(point);
+    var position = origin;
+    if (point !== anchor) {
+      position = map.layerPointToLatLng(point);
+      L.polyline([origin, position], {
+        color: '#475569', weight: 1.5, dashArray: '3 4', interactive: false
+      }).addTo(_links);
+    }
+    var mk = _markers.get(m.id);
+    if (!mk || mk.options.pinType !== m.type || mk.options.title !== m.title) {
+      if (mk) mk.remove();
+      var selectable = m.type === 'fisherman' || m.type === 'trader' || m.type === 'demo';
+      mk = L.marker(position, {
+        icon: makeIcon(m.type), pinType: m.type, title: m.title,
+        interactive: selectable, keyboard: selectable
+      }).addTo(map);
+      var label = document.createElement('span');
+      label.textContent = m.title;
+      mk.bindTooltip(label);
+      if (selectable) {
+        mk.on('click', function() {
           if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('MARKER_' + m.id);
         });
       }
-      _markers[m.id] = mk;
+      _markers.set(m.id, mk);
+    } else {
+      mk.setLatLng(position);
     }
   });
-  Object.keys(_markers).forEach(function(id) {
-    if (!ids[id]) { map.removeLayer(_markers[id]); delete _markers[id]; }
+}
+map.on('zoomend', renderMarkers);
+
+window._updateMap = function(markersArr, polylineArr) {
+  // Ưu tiên vị trí của tôi. Giữ thứ tự theo ID khi API trả tàu theo thời gian GPS.
+  var rank = { me: 0, virtual: 1, demo: 2, fisherman: 3, trader: 3 };
+  _positions = markersArr.slice().sort(function(a, b) {
+    return rank[a.type] - rank[b.type] || a.id.localeCompare(b.id);
   });
+  var ids = new Set(_positions.map(function(m) { return m.id; }));
+  _markers.forEach(function(mk, id) {
+    if (!ids.has(id)) { mk.remove(); _markers.delete(id); }
+  });
+  renderMarkers();
 
   if (_polyline) { map.removeLayer(_polyline); _polyline = null; }
   if (polylineArr && polylineArr.length >= 2) {
@@ -172,6 +219,7 @@ window._updateMap = function(markersArr, polylineArr) {
     ).addTo(map);
   }
 };
+if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('MAP_READY');
 </script>
 </body>
 </html>`;
