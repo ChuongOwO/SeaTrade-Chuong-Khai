@@ -164,7 +164,7 @@ const applyGatewayResult = async (params) => {
         "SELECT 1 FROM payments WHERE order_id = $1 AND status = 'PAID' LIMIT 1",
         [payment.order_id]
       );
-      if (lockedOrder.rows[0]?.status === 'CANCELLED') {
+      if (['CANCELLED', 'REJECTED'].includes(lockedOrder.rows[0]?.status)) {
         newStatus = 'FAILED';
         refundRequired = true;
         console.error(`[VNPAY] ĐƠN ĐÃ HUỶ nhưng vẫn nhận tiền: đơn ${payment.order_id}, txn ${payment.transaction_code} — cần hoàn tiền thủ công`);

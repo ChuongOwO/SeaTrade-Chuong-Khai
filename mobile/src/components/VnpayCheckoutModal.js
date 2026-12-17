@@ -9,6 +9,7 @@ import { colors } from '../theme';
 import { API_URL, VNPAY_RETURN_PATH } from '../config/api';
 import { createVnpayPayment, fetchPayment } from '../api/paymentsApi';
 import { classifyPaymentUrl } from '../utils/externalPaymentLink';
+import CancelOrderButton from './CancelOrderButton';
 
 const POLL_INTERVAL_MS = 2000;
 const POLL_ATTEMPTS = 8;
@@ -56,10 +57,10 @@ const forwardReturnToBackend = async (url) => {
  *  3. VNPay chuyển về Return URL -> đóng WebView
  *  4. Hỏi back-end trạng thái thật (IPN là nguồn xác nhận chính) cho tới khi khác PENDING
  *
- * onDone(status) được gọi khi đóng modal: 'PAID' | 'FAILED' | 'PENDING' | null
+ * onDone(status) được gọi khi đóng modal: 'PAID' | 'FAILED' | 'PENDING' | 'CANCELLED' | null
  */
-export default function VnpayCheckoutModal({ visible, orderId, onDone }) {
-  const [phase, setPhase] = useState('creating'); // creating | paying | external | checking | result | error
+export default function VnpayCheckoutModal({ visible, orderId, onDone, reservation }) {
+  const [phase, setPhase] = useState(reservation ? 'ready' : 'creating');
   const [payment, setPayment] = useState(null);
   const [status, setStatus] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
@@ -96,8 +97,8 @@ export default function VnpayCheckoutModal({ visible, orderId, onDone }) {
   }, [orderId]);
 
   useEffect(() => {
-    if (visible && orderId) start();
-  }, [visible, orderId, start]);
+    if (visible && orderId && !reservation) start();
+  }, [visible, orderId, start, reservation]);
 
   const checkStatus = useCallback(async (paymentId) => {
     setPhase('checking');
@@ -159,9 +160,9 @@ export default function VnpayCheckoutModal({ visible, orderId, onDone }) {
   const renderResult = () => {
     const ui = {
       PAID: { icon: 'checkmark-circle', color: colors.success, title: 'Thanh toán thành công', sub: 'Người bán đã được thông báo để chuẩn bị giao hàng.' },
-      FAILED: { icon: 'close-circle', color: colors.danger, title: 'Thanh toán không thành công', sub: 'Giao dịch bị huỷ hoặc lỗi. Bạn có thể thanh toán lại.' },
+      FAILED: { icon: 'close-circle', color: colors.danger, title: 'Thanh toán không thành công', sub: 'Đơn vẫn còn hiệu lực. Bạn có thể thanh toán lại hoặc hủy giao dịch.' },
       PENDING: closedByUser
-        ? { icon: 'alert-circle', color: colors.warningAccent, title: 'Chưa hoàn tất thanh toán', sub: `Bạn đã đóng trang VNPay trước khi thanh toán xong. Link còn hiệu lực đến ${formatTime(payment?.expires_at)}.` }
+        ? { icon: 'alert-circle', color: colors.warningAccent, title: 'Chưa hoàn tất thanh toán', sub: `Liên kết còn hiệu lực đến ${formatTime(payment?.expires_at)}. Để hủy đơn sớm, mở lại trang VNPay và chọn hủy thanh toán. Khi VNPay báo thất bại, chọn Hủy giao dịch.` }
         : { icon: 'time', color: colors.warningAccent, title: 'Chưa nhận được xác nhận', sub: 'Nếu bạn đã trả tiền, VNPay sẽ xác nhận trong ít phút. Bấm "Kiểm tra lại" sau.' },
     }[status] || {};
     return (
@@ -190,6 +191,7 @@ export default function VnpayCheckoutModal({ visible, orderId, onDone }) {
             <Text style={styles.btnGhostText}>Đóng</Text>
           </TouchableOpacity>
         </View>
+        {status === 'FAILED' && <CancelOrderButton orderId={orderId} onCancelled={() => onDone('CANCELLED')} />}
       </View>
     );
   };
@@ -204,6 +206,19 @@ export default function VnpayCheckoutModal({ visible, orderId, onDone }) {
           <Text style={styles.headerTitle}>Thanh toán VNPay</Text>
           <View style={styles.headerBtn} />
         </View>
+
+        {phase === 'ready' && (
+          <View style={styles.center}>
+            <Ionicons name="time-outline" size={48} color={colors.primary} />
+            <Text style={styles.title}>Đã giữ mẻ cá đến {formatTime(reservation.holdExpiresAt)}</Text>
+            <Text style={styles.amount}>{formatVND(reservation.amount)}</Text>
+            <Text style={styles.sub}>Bạn có thể hủy ngay trước khi mở VNPay. Sau khi mở, cần chờ VNPay xác nhận kết quả.</Text>
+            <TouchableOpacity accessibilityRole="button" style={styles.btnPrimary} onPress={start}>
+              <Text style={styles.btnPrimaryText}>Thanh toán VNPay</Text>
+            </TouchableOpacity>
+            <CancelOrderButton orderId={orderId} onCancelled={() => onDone('CANCELLED')} />
+          </View>
+        )}
 
         {phase === 'creating' && (
           <View style={styles.center}>

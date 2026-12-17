@@ -135,7 +135,7 @@ export default function MarketScreen({ navigation }) {
             setBuyingId(item.id);
             try {
               const { order } = await buyNow(item.id);
-              setCheckout({ orderId: order.id, holdExpiresAt: order.hold_expires_at });
+              setCheckout({ orderId: order.id, holdExpiresAt: order.hold_expires_at, amount: order.total_amount });
             } catch (err) {
               Alert.alert('Không mua được', err.message || 'Có lỗi xảy ra.');
             } finally {
@@ -156,8 +156,10 @@ export default function MarketScreen({ navigation }) {
     fetchMarketBatches();
     if (status === 'PAID') {
       Alert.alert('Mua thành công', 'Người bán đã được thông báo. Xem đơn và nhắn tin với người bán ở tab Lịch Sử.');
+    } else if (status === 'CANCELLED') {
+      Alert.alert('Đã hủy giao dịch', 'Mẻ cá đã được trả về chợ.');
     } else if (holdUntil) {
-      Alert.alert('Chưa thanh toán', `Mẻ cá vẫn được giữ cho bạn đến ${holdUntil}. Bạn có thể thanh toán ở Lịch Sử → Giao dịch.`);
+      Alert.alert('Chưa thanh toán', `Hạn giữ hàng là ${holdUntil}. Vào Lịch Sử → Giao dịch để thanh toán hoặc hủy đơn. Nếu VNPay đang xử lý, cần chờ kết quả.`);
     }
   };
 
@@ -294,7 +296,7 @@ export default function MarketScreen({ navigation }) {
       )}
 
       {checkout && (
-        <VnpayCheckoutModal visible orderId={checkout.orderId} onDone={handleCheckoutDone} />
+        <VnpayCheckoutModal visible orderId={checkout.orderId} reservation={checkout} onDone={handleCheckoutDone} />
       )}
 
       {userRole === 'FISHERMAN' && (

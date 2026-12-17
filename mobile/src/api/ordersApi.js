@@ -1,17 +1,15 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_URL } from '../config/api';
 
-// Mua ngay cả mẻ theo giá niêm yết. Back-end giữ mẻ cá ~15 phút chờ thanh toán.
-// -> { order: { id, total_amount, hold_expires_at, ... }, conversation_id }
-export async function buyNow(batchId) {
+async function postOrder(path, body) {
   const token = await AsyncStorage.getItem('userToken');
-  const response = await fetch(`${API_URL}/api/orders/buy-now`, {
+  const response = await fetch(`${API_URL}/api/orders/${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ batch_id: batchId }),
+    body: JSON.stringify(body),
   });
   let data = null;
   try {
@@ -26,3 +24,6 @@ export async function buyNow(batchId) {
   }
   return data.metadata;
 }
+
+export const buyNow = (batchId) => postOrder('buy-now', { batch_id: batchId });
+export const cancelOrder = (orderId) => postOrder(`${orderId}/cancel`, {});

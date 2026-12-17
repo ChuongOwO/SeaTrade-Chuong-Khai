@@ -131,8 +131,12 @@ const getOrdersByUser = async (userId) => {
 };
 
 const updateOrderStatus = async (orderId, status) => {
+  if (status === 'CANCELLED' || status === 'REJECTED') {
+    return closeOrder(orderId, { admin: true, status });
+  }
   const result = await pool.query(
-    'UPDATE orders SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING id, status, updated_at',
+    `UPDATE orders SET status = $1, updated_at = NOW()
+     WHERE id = $2 AND status NOT IN ('CANCELLED', 'REJECTED') RETURNING id, status, updated_at`,
     [status, orderId]
   );
   return result.rows[0] || null;
@@ -235,64 +239,131 @@ const finalizePaidOrder = async (client, orderId) => {
 // Chờ thêm sau khi link VNPay hết hạn để IPN đến muộn vẫn kịp ghi nhận trước khi huỷ đơn.
 const IPN_GRACE_MINUTES = 5;
 
+// Khóa đơn trước, giống luồng tạo link VNPay và xác nhận nhận tiền.
+// Đọc lại payments sau khi lấy khóa để thấy cả khoản vừa được ghi nhận.
+const closeOrder = async (orderId, { userId, admin = false, expired = false, status = 'CANCELLED' }) => {
+  if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(orderId)) {
+    throw httpError(400, 'Mã đơn hàng không hợp lệ');
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [order] } = await client.query(
+      `SELECT id, buyer_id, seller_id, status, purchase_type FROM orders WHERE id = $1
+       ${expired ? "AND hold_expires_at < NOW() AND status = 'CONFIRMED' FOR UPDATE SKIP LOCKED" : 'FOR UPDATE'}`,
+      [orderId]
+    );
+    if (expired && !order) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    if (!order) throw httpError(404, 'Không tìm thấy đơn hàng');
+    let actor;
+    if (expired) actor = 'system';
+    else if (admin) actor = 'admin';
+    else if (userId === order.buyer_id) actor = 'buyer';
+    else if (userId === order.seller_id) actor = 'seller';
+    else throw httpError(403, 'Bạn không tham gia giao dịch này');
+    if (!['PENDING', 'CONFIRMED'].includes(order.status)) {
+      throw httpError(409, 'Đơn đã đóng hoặc đã giao cho bên vận chuyển. Vui lòng tải lại giao dịch.');
+    }
+    const payment = await client.query(
+      `SELECT status FROM payments WHERE order_id = $1
+       AND (status IN ('PAID', 'REFUNDED') OR
+         (status = 'PENDING' AND (expires_at IS NULL OR expires_at > NOW() - make_interval(mins => $2))))
+       ORDER BY (status = 'PENDING') LIMIT 1`,
+      [orderId, IPN_GRACE_MINUTES]
+    );
+    if (expired && payment.rowCount) {
+      await client.query('ROLLBACK');
+      return null;
+    }
+    if (payment.rows[0]?.status === 'PENDING') {
+      throw httpError(409, 'Đang chờ VNPay xác nhận. Hãy hủy trên trang VNPay rồi thử lại, hoặc chờ 5 phút sau khi liên kết hết hạn.');
+    }
+    if (payment.rowCount) throw httpError(409, 'Đơn đã ghi nhận thanh toán, không thể hủy.');
+
+    const label = { buyer: 'Người mua', seller: 'Người bán', admin: 'Quản trị viên' }[actor];
+    const note = expired ? 'Hết thời gian giữ hàng, chưa thanh toán'
+      : status === 'REJECTED' ? 'Đơn bị từ chối' : `${label} đã hủy giao dịch`;
+    const result = await client.query(
+      `UPDATE orders SET status = $2, hold_expires_at = NULL, note = $3, updated_at = NOW()
+       WHERE id = $1 RETURNING id, status, updated_at`,
+      [orderId, status, note]
+    );
+    await releaseInventory(client, order);
+    if (admin || expired) {
+      await client.query(
+        `INSERT INTO notifications (user_id, title, content, notification_type, reference_id)
+         SELECT uid, $1, 'Mẻ cá đã quay lại chợ.', 'ORDER', $2 FROM unnest($3::uuid[]) AS uid`,
+        [note, orderId, expired ? [order.buyer_id] : [order.buyer_id, order.seller_id]]
+      );
+    }
+    await client.query('COMMIT');
+    return { ...result.rows[0], cancelled_by: actor };
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+const cancelOrder = (orderId, userId) => closeOrder(orderId, { userId });
+
+// Chốt giá qua chat đánh dấu SOLD ngay, còn Mua ngay chỉ đánh dấu RESERVED.
+// Một đơn cũ không được mở bán lại mẻ đang thuộc giao dịch khác.
+const releaseInventory = async (client, order) => {
+  const expected = order.purchase_type === 'BUY_NOW' ? 'RESERVED' : 'SOLD';
+  const items = await client.query(
+    `SELECT l.id, l.batch_id FROM order_items i JOIN seafood_listings l ON l.id = i.listing_id
+     WHERE i.order_id = $1`, [order.id]
+  );
+  if (!items.rowCount) return;
+  const batches = await client.query(
+    `UPDATE seafood_batches b SET status = 'AVAILABLE', updated_at = NOW()
+     WHERE b.id = ANY($1::uuid[]) AND b.status = $2
+       AND NOT EXISTS (
+         SELECT 1 FROM seafood_listings l JOIN order_items i ON i.listing_id = l.id
+         JOIN orders o ON o.id = i.order_id
+         WHERE l.batch_id = b.id AND o.id <> $3 AND o.status NOT IN ('CANCELLED', 'REJECTED')
+       )`, [items.rows.map(i => i.batch_id), expected, order.id]
+  );
+  const listings = await client.query(
+    `UPDATE seafood_listings SET status = 'PUBLISHED', updated_at = NOW()
+     WHERE id = ANY($1::uuid[]) AND status = $2`, [items.rows.map(i => i.id), expected]
+  );
+  if (batches.rowCount !== items.rowCount || listings.rowCount !== items.rowCount) {
+    throw httpError(409, 'Trạng thái mẻ cá đã thay đổi. Không thể tự động trả hàng về chợ.');
+  }
+};
+
 /**
  * Huỷ các đơn Mua ngay quá hạn giữ hàng mà chưa thanh toán, trả mẻ cá về chợ.
  * Không huỷ khi còn link VNPay đang hiệu lực (cộng thời gian chờ IPN).
  */
 const releaseExpiredHolds = async () => {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const expired = await client.query(
-      `SELECT o.id, o.buyer_id FROM orders o
-       WHERE o.hold_expires_at IS NOT NULL AND o.hold_expires_at < NOW() AND o.status = 'CONFIRMED'
-         AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status = 'PAID')
-         AND NOT EXISTS (
-           SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status = 'PENDING'
-             AND p.expires_at > NOW() - make_interval(mins => $1))
-       FOR UPDATE OF o SKIP LOCKED`,
-      [IPN_GRACE_MINUTES]
-    );
-    for (const order of expired.rows) {
-      await client.query(
-        `UPDATE orders SET status = 'CANCELLED', hold_expires_at = NULL,
-           note = 'Hết thời gian giữ hàng, chưa thanh toán', updated_at = NOW()
-         WHERE id = $1`,
-        [order.id]
-      );
-      await client.query(
-        `UPDATE seafood_listings SET status = 'PUBLISHED', updated_at = NOW()
-         WHERE status = 'RESERVED' AND id IN (SELECT listing_id FROM order_items WHERE order_id = $1)`,
-        [order.id]
-      );
-      await client.query(
-        `UPDATE seafood_batches SET status = 'AVAILABLE', updated_at = NOW()
-         WHERE status = 'RESERVED' AND id IN (
-           SELECT l.batch_id FROM order_items oi JOIN seafood_listings l ON l.id = oi.listing_id
-           WHERE oi.order_id = $1)`,
-        [order.id]
-      );
-      await client.query(
-        `INSERT INTO notifications (user_id, title, content, notification_type, reference_id)
-         VALUES ($1, 'Đơn Mua ngay đã bị huỷ',
-                 'Hết thời gian giữ hàng mà chưa thanh toán, mẻ cá đã quay lại chợ.', 'ORDER', $2)`,
-        [order.buyer_id, order.id]
-      );
+  const expired = await pool.query(
+    "SELECT id FROM orders WHERE hold_expires_at < NOW() AND status = 'CONFIRMED'"
+  );
+  // Mỗi đơn một transaction để lỗi dữ liệu của một mẻ không giữ lại các mẻ khác.
+  const released = [];
+  for (const { id } of expired.rows) {
+    try {
+      const order = await closeOrder(id, { expired: true });
+      if (order) released.push(order);
+    } catch (error) {
+      console.error('[ORDER] Không thể nhả đơn', id, error.message);
     }
-    await client.query('COMMIT');
-    return expired.rows;
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
   }
+  return released;
 };
 
 module.exports = {
   createOrderFromOffer,
   getOrdersByUser,
   updateOrderStatus,
+  cancelOrder,
   createBuyNowOrder,
   finalizePaidOrder,
   releaseExpiredHolds,

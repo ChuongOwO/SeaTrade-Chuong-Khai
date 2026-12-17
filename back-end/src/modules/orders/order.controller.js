@@ -19,6 +19,19 @@ const getMyOrders = async (req, res, next) => {
   }
 };
 
+const cancelOrder = async (req, res, next) => {
+  try {
+    const order = await orderService.cancelOrder(req.params.id, req.user.id);
+    await postOrderMessageSafe(req, order.id, order.cancelled_by, {
+      __type: 'ORDER_CANCELLED',
+      cancelled_by: order.cancelled_by,
+    });
+    res.json({ status: 200, message: 'Đã hủy giao dịch', metadata: order });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // [PATCH] /api/orders/:id/status — ADMIN cập nhật trạng thái đơn
 const updateOrderStatus = async (req, res, next) => {
   try {
@@ -71,4 +84,4 @@ const buyNow = async (req, res, next) => {
   }
 };
 
-module.exports = { getMyOrders, updateOrderStatus, buyNow };
+module.exports = { getMyOrders, updateOrderStatus, buyNow, cancelOrder };

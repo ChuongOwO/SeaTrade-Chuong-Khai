@@ -5,6 +5,7 @@
 const formatVND = (n) => `${Number(n || 0).toLocaleString('vi-VN')}đ`;
 
 const PREVIEWS = {
+  ORDER_CANCELLED: (d) => `${d.cancelled_by === 'seller' ? 'Người bán' : 'Người mua'} đã hủy giao dịch`,
   IMAGE: () => '📷 Hình ảnh',
   LOCATION: () => '📍 Vị trí tàu',
   PRICE_OFFER: (d) => `${d.is_counter ? '💬 Trả giá' : '💰 Đề xuất giá'}: ${formatVND(d.price_per_kg)}/kg × ${d.quantity_kg}kg`,
