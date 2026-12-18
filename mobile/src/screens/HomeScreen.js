@@ -6,6 +6,7 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../context/ThemeContext';
 import { API_URL } from '../config/api';
+import { DEMO_VESSELS, describeDemoVessel } from '../config/demoVessels';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchMyVessel, postVesselLocation } from '../api/vesselsApi';
 
@@ -15,29 +16,30 @@ const LOCATION_SEND_INTERVAL_MS = 5000;
 const MS_TO_KNOTS = 1.94384; // expo-location trả tốc độ m/s, server lưu hải lý/giờ
 
 export default function HomeScreen({ route, navigation }) {
-  const { colors, isDarkMode } = useTheme();
+  const { colors } = useTheme();
   const mapRef = useRef(null);
 
   const [location, setLocation] = useState(null);
   const [polyline, setPolyline] = useState(null);
   const [isLocating, setIsLocating] = useState(false);
-  const [locationSubscription, setLocationSubscription] = useState(null);
+  const locationSubscription = useRef(null);
   // Độ lệch dời tọa độ GPS thật sang vùng biển demo; dùng ref để callback GPS đọc/ghi
   // trực tiếp, không phải đặt side-effect (gọi API) bên trong hàm cập nhật state.
   const demoOffsetRef = useRef(null);
-  const myVesselIdRef = useRef(null);
+  const [myVesselId, setMyVesselId] = useState(null);
   const lastSentAtRef = useRef(0);
 
   const [selectedVessel, setSelectedVessel] = useState(null);
   const [isNavigating, setIsNavigating] = useState(false);
   const [liveVessels, setLiveVessels] = useState([]);
+  const [showDemo, setShowDemo] = useState(true);
   const [apiError, setApiError] = useState(null);
 
   const initialRegion = {
     latitude: 10.324,
     longitude: 107.124,
-    latitudeDelta: 0.2, // Tăng delta để thấy tàu xa hơn
-    longitudeDelta: 0.2,
+    latitudeDelta: 0.1,
+    longitudeDelta: 0.1,
   };
 
   // Fetch dữ liệu tàu từ Backend API
@@ -63,7 +65,7 @@ export default function HomeScreen({ route, navigation }) {
           lng: parseFloat(v.longitude),
           type: v.vessel_type === 'COLLECTOR' ? 'trader' : 'fisherman'
         }));
-        setLiveVessels(mapped);
+        setLiveVessels(mapped.filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lng)));
       } else {
         setApiError(data.message || 'API Error');
       }
@@ -105,15 +107,17 @@ export default function HomeScreen({ route, navigation }) {
   const loadMyVesselId = async () => {
     try {
       const vessel = await fetchMyVessel();
-      myVesselIdRef.current = vessel?.vessel_id || null;
+      const id = vessel?.vessel_id ? String(vessel.vessel_id) : null;
+      setMyVesselId(id);
+      return id;
     } catch (e) {
       console.log('Lỗi lấy tàu của tôi:', e);
+      return myVesselId;
     }
   };
 
   // Gửi vị trí (đã dời ra biển demo) lên server để web admin và người dùng khác thấy tàu di chuyển.
-  const sendMyLocation = (latitude, longitude, coords) => {
-    const vesselId = myVesselIdRef.current;
+  const sendMyLocation = (vesselId, latitude, longitude, coords) => {
     const now = Date.now();
     if (!vesselId || now - lastSentAtRef.current < LOCATION_SEND_INTERVAL_MS) return;
     lastSentAtRef.current = now;
@@ -130,7 +134,10 @@ export default function HomeScreen({ route, navigation }) {
     loadMyVesselId();
     // Refresh mỗi 10s
     const interval = setInterval(fetchVesselsLocations, 10000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      locationSubscription.current?.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -139,18 +146,17 @@ export default function HomeScreen({ route, navigation }) {
         { latitude: location.latitude, longitude: location.longitude },
         { latitude: route.params.targetLocation.latitude, longitude: route.params.targetLocation.longitude }
       ]);
-      if (mapRef.current) {
-        mapRef.current.animateToRegion({
-          latitude: route.params.targetLocation.latitude,
-          longitude: route.params.targetLocation.longitude,
-          latitudeDelta: 0.1,
-          longitudeDelta: 0.1,
-        });
-      }
     } else {
       setPolyline(null);
     }
   }, [route.params?.targetLocation, location]);
+
+  // Chỉ đổi khung nhìn khi có đích mới, không đặt lại zoom sau mỗi lần cập nhật GPS.
+  useEffect(() => {
+    if (route.params?.targetLocation) {
+      mapRef.current?.animateToRegion({ ...route.params.targetLocation, latitudeDelta: 0.1 });
+    }
+  }, [route.params?.targetLocation]);
 
   const handleGetLocation = async () => {
     setIsLocating(true);
@@ -163,9 +169,10 @@ export default function HomeScreen({ route, navigation }) {
       }
 
       // Làm mới id tàu phòng khi user vừa đăng ký tàu sau lúc mở màn hình này
-      await loadMyVesselId();
+      const vesselId = await loadMyVesselId();
 
-      if (locationSubscription) locationSubscription.remove();
+      locationSubscription.current?.remove();
+      let centerOnce = true;
 
       const sub = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.High, timeInterval: 1000, distanceInterval: 1 },
@@ -181,17 +188,18 @@ export default function HomeScreen({ route, navigation }) {
 
           setLocation({ latitude: fakeLat, longitude: fakeLng });
 
-          if (mapRef.current) {
+          if (centerOnce && mapRef.current) {
+            centerOnce = false;
             mapRef.current.animateToRegion({
-              latitude: fakeLat, longitude: fakeLng, latitudeDelta: 0.2, longitudeDelta: 0.2,
+              latitude: fakeLat, longitude: fakeLng, latitudeDelta: initialRegion.latitudeDelta,
             });
           }
 
-          sendMyLocation(fakeLat, fakeLng, currentPos.coords);
+          sendMyLocation(vesselId, fakeLat, fakeLng, currentPos.coords);
           setIsLocating(false);
         }
       );
-      setLocationSubscription(sub);
+      locationSubscription.current = sub;
     } catch (error) {
       Alert.alert('Lỗi', 'Không thể lấy tọa độ GPS hiện tại.');
       setIsLocating(false);
@@ -204,7 +212,14 @@ export default function HomeScreen({ route, navigation }) {
   };
 
   const handleMarkerPress = async (id) => {
-    if (id === 'me') return;
+    if (id === 'me' || id === 'target' || id === myVesselId) return;
+
+    const demo = DEMO_VESSELS.find(v => v.id === id);
+    if (demo) {
+      setSelectedVessel(demo);
+      setIsNavigating(false);
+      return;
+    }
 
     // Tàu thật - Gọi API Navigation
     try {
@@ -231,8 +246,7 @@ export default function HomeScreen({ route, navigation }) {
             mapRef.current.animateToRegion({
               latitude: nav.current_vessel.latitude,
               longitude: nav.current_vessel.longitude,
-              latitudeDelta: 0.2,
-              longitudeDelta: 0.2,
+              latitudeDelta: initialRegion.latitudeDelta,
             });
           }
         }
@@ -291,7 +305,7 @@ export default function HomeScreen({ route, navigation }) {
         <View>
           <Text style={[styles.headerTitle, { color: colors.text }]}>Hải Trình & Giao Thương</Text>
           <Text style={[styles.headerSub, { color: location ? colors.success : colors.warningAccent }]}>
-            {location ? `Tọa độ biển: ${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}` : 'Đang chờ tín hiệu GPS...'}
+            {location ? `Mô phỏng: ${location.latitude.toFixed(5)}, ${location.longitude.toFixed(5)}` : 'Đang chờ tín hiệu GPS...'}
           </Text>
           {apiError && <Text style={{ fontSize: 10, color: colors.danger, marginTop: 4 }}>Lỗi: {apiError}</Text>}
         </View>
@@ -315,26 +329,47 @@ export default function HomeScreen({ route, navigation }) {
             onMarkerPress={handleMarkerPress}
             markers={[
               ...(location ? [{ id: 'me', lat: location.latitude, lng: location.longitude, type: 'me', title: 'Vị trí của tôi' }] : []),
-              ...liveVessels.map(v => ({ id: String(v.id), lat: v.lat, lng: v.lng, type: v.type, title: v.title })),
+              ...(showDemo ? DEMO_VESSELS : liveVessels
+                .filter(v => !location || v.id !== myVesselId)
+                .map(v => ({ ...v, type: v.id === myVesselId ? 'me' : v.type }))),
               ...(route.params?.targetLocation ? [{ id: 'target', lat: route.params.targetLocation.latitude, lng: route.params.targetLocation.longitude, type: 'virtual', title: 'Mục tiêu (từ Chat)' }] : []),
             ]}
             polyline={
-              polyline || (isNavigating && location && selectedVessel
+              isNavigating && location && selectedVessel
                 ? [
                   { latitude: location.latitude, longitude: location.longitude },
                   { latitude: selectedVessel.lat, longitude: selectedVessel.lng },
                 ]
-                : null)
+                : polyline
             }
           />
         )}
 
         <View style={styles.bottomUI}>
+          {Platform.OS !== 'web' && (
+            <TouchableOpacity
+              style={[styles.demoToggle, { backgroundColor: colors.card }]}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: showDemo }}
+              accessibilityLabel="Hiện tàu mô phỏng"
+              onPress={() => {
+                handleMapPress();
+                setShowDemo(value => !value);
+              }}
+            >
+              <Ionicons name={showDemo ? 'eye-outline' : 'eye-off-outline'} size={17} color={colors.text} />
+              <Text style={[styles.demoLabel, { color: colors.text }]}>
+                {showDemo ? `${DEMO_VESSELS.length} tàu mô phỏng` : 'Hiện tàu mô phỏng'}
+              </Text>
+            </TouchableOpacity>
+          )}
           {selectedVessel && (
             <View style={styles.vesselCard}>
               <View style={styles.vesselInfo}>
                 <Text style={styles.vesselTitle}>{selectedVessel.title}</Text>
-                <Text style={styles.vesselDesc}>{selectedVessel.description}</Text>
+                <Text style={styles.vesselDesc}>
+                  {selectedVessel.type === 'demo' ? describeDemoVessel(selectedVessel, location) : selectedVessel.description}
+                </Text>
               </View>
               <TouchableOpacity
                 style={[styles.actionBtn, isNavigating && styles.actionBtnActive]}
@@ -355,7 +390,7 @@ export default function HomeScreen({ route, navigation }) {
           >
             <Ionicons name="radio" size={20} color={location ? "#ffffff" : "#94a3b8"} />
             <Text style={[styles.gpsText, { color: location ? "#ffffff" : "#64748b" }]}>
-              {isLocating ? 'Đang định vị...' : (location ? 'GPS Online (Vị trí biển)' : 'Bật Định Vị Vùng Biển')}
+              {isLocating ? 'Đang định vị...' : (location ? 'Về vị trí của tôi' : 'Bật định vị mô phỏng')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -372,6 +407,8 @@ const styles = StyleSheet.create({
   mapContainer: { flex: 1, position: 'relative' },
   map: { width: Dimensions.get('window').width, height: '100%' },
   bottomUI: { position: 'absolute', bottom: 20, left: 20, right: 20, gap: 12 },
+  demoToggle: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 14, minHeight: 42, borderRadius: 21, elevation: 3, shadowColor: '#0f172a', shadowOpacity: 0.14, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+  demoLabel: { fontSize: 13, fontWeight: '600' },
   vesselCard: { backgroundColor: '#ffffff', borderRadius: 16, padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.15, shadowRadius: 10, elevation: 5 },
   vesselInfo: { flex: 1 },
   vesselTitle: { fontWeight: 'bold', fontSize: 16, color: '#0f172a', marginBottom: 4 },
