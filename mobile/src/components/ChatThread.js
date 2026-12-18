@@ -30,6 +30,7 @@ function parseMessageContent(raw) {
     if (parsed.__type === 'PAYMENT_SUCCESS') return { type: 'payment_success', data: parsed };
     if (parsed.__type === 'PAYMENT_RECEIVED') return { type: 'payment_received', data: parsed };
     if (parsed.__type === 'BUY_NOW_ORDER') return { type: 'buy_now_order', data: parsed };
+    if (parsed.__type === 'ORDER_CANCELLED') return { type: 'order_cancelled', data: parsed };
     return { type: 'text', data: raw };
   } catch {
     return { type: 'text', data: raw };
@@ -496,8 +497,19 @@ export default function ChatThread({ conversation, onBack, targetOfferId }) {
           <Text style={styles.systemText}>
             ⚡ Mua ngay cả mẻ! {data.species_name || 'Hải sản'} — {formatVND(data.price_per_kg)}/kg × {data.quantity_kg}kg = {formatVND(data.total)}
           </Text>
-          <Text style={styles.systemSubText}>Mẻ cá đang được giữ chờ người mua thanh toán qua VNPay.</Text>
           {data.order_id ? <OrderPaymentPanel orderId={data.order_id} refreshKey={messages.length} /> : null}
+        </View>
+      );
+    }
+
+    if (type === 'order_cancelled') {
+      return (
+        <View style={styles.systemBubble}>
+          <Ionicons name="close-circle-outline" size={24} color={colors.danger} />
+          <Text style={styles.systemText}>
+            {data.cancelled_by === 'seller' ? 'Người bán' : 'Người mua'} đã hủy đơn #{String(data.order_id).slice(0, 8).toUpperCase()}
+          </Text>
+          <Text style={styles.systemSubText}>Mẻ cá đã được trả về chợ.</Text>
         </View>
       );
     }

@@ -12,6 +12,8 @@ import ChatThread from '../components/ChatThread';
 import { useNotifications } from '../context/NotificationContext';
 import { API_URL } from '../config/api';
 import VnpayCheckoutModal from '../components/VnpayCheckoutModal';
+import CancelOrderButton from '../components/CancelOrderButton';
+import { useFocusEffect } from '@react-navigation/native';
 import { previewMessage } from '../utils/messagePreview';
 
 const STATUS_LABEL = {
@@ -107,10 +109,11 @@ export default function HistoryScreen({ route, navigation }) {
       const interval = setInterval(() => loadConversations({ silent: true }), 8000);
       return () => clearInterval(interval);
     }
-    if (tab === 'TRANSACTIONS') {
-      loadOrders();
-    }
-  }, [tab, activeConversation, loadConversations, loadOrders]);
+  }, [tab, activeConversation, loadConversations]);
+
+  useFocusEffect(useCallback(() => {
+    if (tab === 'TRANSACTIONS') loadOrders();
+  }, [tab, loadOrders]));
 
   const startChatWithPhone = async (phone, offerId = null) => {
     if (!phone) return;
@@ -217,6 +220,10 @@ export default function HistoryScreen({ route, navigation }) {
             )}
           </View>
         )}
+        {myUserId && (isBuyer || item.seller?.id === myUserId) && !item.is_paid &&
+          ['PENDING', 'CONFIRMED'].includes(item.status) && (
+            <CancelOrderButton orderId={item.id} onCancelled={loadOrders} onConflict={loadOrders} />
+          )}
       </TouchableOpacity>
     );
   };

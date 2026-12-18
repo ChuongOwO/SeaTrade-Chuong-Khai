@@ -12,6 +12,8 @@ router.get('/', orderController.getMyOrders);
 // Mua ngay cả mẻ theo giá niêm yết  body: { batch_id }
 router.post('/buy-now', orderController.buyNow);
 
+router.post('/:id/cancel', orderController.cancelOrder);
+
 router.patch('/:id/status', requireRole('ADMIN'), orderController.updateOrderStatus);
 
 module.exports = router;

@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme';
 import { confirmPaymentReceived, fetchOrderPayments } from '../api/paymentsApi';
 import VnpayCheckoutModal from './VnpayCheckoutModal';
+import CancelOrderButton from './CancelOrderButton';
 
 const PAID_LABEL = {
   VNPAY: 'Đã thanh toán qua VNPay',
@@ -82,7 +83,10 @@ export default function OrderPaymentPanel({ orderId, refreshKey, onPaid }) {
   };
 
   if (loading) return <ActivityIndicator size="small" color={colors.primary} style={styles.spacing} />;
-  if (!info || info.order_status === 'CANCELLED') return null;
+  if (!info) return null;
+  if (['CANCELLED', 'REJECTED'].includes(info.order_status)) {
+    return <Text style={styles.hint}>{info.order_status === 'CANCELLED' ? 'Giao dịch đã hủy' : 'Đơn bị từ chối'}</Text>;
+  }
 
   const holdText = info.hold_expires_at && !info.paid
     ? `Mẻ cá được giữ đến ${formatTime(info.hold_expires_at)}`
@@ -160,6 +164,9 @@ export default function OrderPaymentPanel({ orderId, refreshKey, onPaid }) {
     <View style={styles.spacing}>
       {content}
       {holdText && <Text style={styles.hint}>{holdText}</Text>}
+      {(info.is_buyer || info.is_seller) && !info.paid && ['PENDING', 'CONFIRMED'].includes(info.order_status) && (
+        <CancelOrderButton orderId={orderId} disabled={busy} onCancelled={load} onConflict={load} />
+      )}
       {checkoutVisible && (
         <VnpayCheckoutModal visible orderId={orderId} onDone={handleDone} />
       )}
